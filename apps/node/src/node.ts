@@ -232,10 +232,26 @@ export class IsfcrNode extends EventEmitter {
     return codes
   }
 
+  /** Registers a class roster (e.g. PESU IDs) as join codes, so each student logs in with their own ID. */
+  importRoster(ids: unknown[]): { added: number; rejected: string[] } {
+    const ok: string[] = []
+    const rejected: string[] = []
+    for (const raw of ids.slice(0, 2000)) {
+      const id = String(raw ?? '').trim().toUpperCase()
+      if (/^[A-Z0-9][A-Z0-9_.@-]{2,31}$/.test(id)) ok.push(id)
+      else if (id) rejected.push(id.slice(0, 32))
+    }
+    const unique = [...new Set(ok)]
+    this.store.addJoinCodes(unique)
+    return { added: unique.length, rejected }
+  }
+
   /** Exchanges a join code for a session token. With openJoin, any name works as a code. */
   join(rawCode: string, name?: string): string {
     const code = rawCode.trim().toUpperCase()
     if (!code) throw new ValidationError('join code required')
+    if (code.length > 32) throw new ValidationError('join code too long')
+    if (name && name.length > 40) name = name.slice(0, 40)
     let row = this.store.getJoinCode(code)
     if (!row && this.config.openJoin) {
       this.store.addJoinCodes([code])

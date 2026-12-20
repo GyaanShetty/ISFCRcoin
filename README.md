@@ -37,4 +37,6 @@ npm run miner -w @isfcr/node -- --name rig --stake 30
 npm run loadtest -w @isfcr/node -- --clients 150
 ```
 
+Hardening notes: see `CHANGES.md`. Load test from one machine: set `RATE_JOIN_PER_MIN=0`.
+
 Tests: `npm test` (TypeScript) and `python -m unittest discover -s cli-python/tests`.

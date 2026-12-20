@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import cors from '@fastify/cors'
+import { timingSafeEqual } from 'node:crypto'
+import { RateLimiter } from './ratelimit'
 import fastifyStatic from '@fastify/static'
 import websocket from '@fastify/websocket'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
@@ -14,7 +16,7 @@ import type { IsfcrNode } from './node'
 import type { Peer } from './gossip'
 import { genesisToJSON } from './store'
 
-type WS = { send(data: string): void; readyState: number; on(ev: string, fn: () => void): void }
+type WS = { send(data: string): void; readyState: number; close(code?: number, reason?: string): void; on(ev: string, fn: () => void): void }
 
 function blockSummary(n: ChainNode) {
   const h = n.block.header
@@ -32,9 +34,28 @@ function blockSummary(n: ChainNode) {
   }
 }
 
+const MAX_WS_CLIENTS = 1000
+
 export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 1 << 20 })
-  await app.register(cors, { origin: true })
+  const app = Fastify({ logger: false, bodyLimit: 1 << 20, trustProxy: node.config.trustProxy })
+  await app.register(cors, { origin: node.config.corsOrigins.length ? node.config.corsOrigins : true })
+
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'SAMEORIGIN')
+    reply.header('Referrer-Policy', 'no-referrer')
+  })
+
+  // ---- abuse guards: per-IP rate limits on writes, tighter on join/faucet ----
+  const limiter = new RateLimiter()
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.method !== 'POST' || !req.url.startsWith('/api/')) return
+    const joinLike = req.url.startsWith('/api/join') || req.url.startsWith('/api/faucet')
+    const ok = joinLike
+      ? limiter.allow(`join:${req.ip}`, node.config.rateJoinPerMin, 60_000)
+      : limiter.allow(`write:${req.ip}`, node.config.rateWritePerMin, 60_000)
+    if (!ok) return reply.code(429).send({ error: 'too many requests, slow down' })
+  })
   await app.register(websocket)
 
   // ---- live feed ----
@@ -87,6 +108,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   node.on('event', (e: unknown) => broadcast({ type: 'event', event: e }))
 
   app.get('/ws', { websocket: true }, (socket: WS) => {
+    if (clients.size >= MAX_WS_CLIENTS) { socket.close(1013, 'server full'); return }
     clients.add(socket)
     socket.send(JSON.stringify({ type: 'hello', info: info() }))
     socket.on('close', () => clients.delete(socket))
@@ -110,6 +132,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   // ---- public read API ----
   app.get('/api/info', async () => info())
+  app.get('/api/health', async () => ({ ok: true, chainId: node.chain.genesis.chainId, height: node.chain.height }))
   app.get('/api/genesis', async () => genesisToJSON(node.chain.genesis))
 
   app.get('/api/chain', async (req: FastifyRequest<{ Querystring: { from?: string; limit?: string } }>) => {
@@ -190,6 +213,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     let nonces: bigint[]
     try {
       header = blockFromJSON({ header: b.header, txs: [] }).header
+      if (!Array.isArray(b.nonces) || b.nonces.length > 500) throw new Error('nonces must be an array of at most 500')
       nonces = (b.nonces as unknown[]).map((n) => BigInt(String(n)))
     } catch (e) {
       throw bad(`malformed shares: ${(e as Error).message}`)
@@ -278,13 +302,25 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   // ---- admin (instructor) ----
   const admin = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (req.headers.authorization !== `Bearer ${node.config.adminToken}`) return reply.code(401).send({ error: 'admin token required' })
+    const lock = `adminfail:${req.ip}`
+    if (limiter.blocked(lock, 10)) return reply.code(429).send({ error: 'too many failed admin attempts, try again in 5 minutes' })
+    const given = Buffer.from(String(req.headers.authorization ?? ''))
+    const want = Buffer.from(`Bearer ${node.config.adminToken}`)
+    if (given.length !== want.length || !timingSafeEqual(given, want)) {
+      limiter.allow(lock, 10, 300_000)
+      return reply.code(401).send({ error: 'admin token required' })
+    }
   }
 
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, any>
 
   app.post('/api/admin/joincodes', { preHandler: admin }, async (req: FastifyRequest) =>
     ({ codes: node.createJoinCodes(Math.min(500, Number(body(req).count ?? 10))) }))
+  app.post('/api/admin/roster', { preHandler: admin }, async (req: FastifyRequest) => {
+    const ids = body(req).ids
+    const list = Array.isArray(ids) ? ids : String(ids ?? '').split(/[\s,;]+/)
+    return node.importRoster(list)
+  })
   app.get('/api/admin/joincodes', { preHandler: admin }, async () => node.store.listJoinCodes())
 
   app.post('/api/admin/consensus', { preHandler: admin }, async (req: FastifyRequest) =>

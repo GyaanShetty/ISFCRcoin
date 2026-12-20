@@ -186,6 +186,13 @@ function JoinCodes({ token, openJoin }: { token: string; openJoin: boolean }) {
     await api.admin(token, 'joincodes', { count: Number(count) || 1 }).catch(() => {})
     load()
   }
+  const [roster, setRoster] = useState('')
+  const [rosterMsg, setRosterMsg] = useState('')
+  const importRoster = async () => {
+    const r = await api.admin(token, 'roster', { ids: roster }).catch(() => null)
+    setRosterMsg(r ? `${r.added} added${r.rejected.length ? `, ${r.rejected.length} rejected (${r.rejected.slice(0, 3).join(', ')})` : ''}` : 'failed')
+    if (r) { setRoster(''); load() }
+  }
   const fresh = codes.filter((c) => !c.joined)
   return (
     <section className="card stack admin-codes">
@@ -198,6 +205,11 @@ function JoinCodes({ token, openJoin }: { token: string; openJoin: boolean }) {
         <input value={count} onChange={(e) => setCount(e.target.value)} inputMode="numeric" style={{ maxWidth: 100 }} />
         <button className="primary" onClick={issue}>Issue codes</button>
         {fresh.length > 0 && <button onClick={() => window.print()}>Print</button>}
+      </div>
+      <textarea value={roster} onChange={(e) => setRoster(e.target.value)} rows={3} placeholder="Or paste a roster (PESU IDs, one per line): each student then joins with their own ID" />
+      <div className="row">
+        <button onClick={importRoster} disabled={!roster.trim()}>Import roster</button>
+        {rosterMsg && <span className="hint">{rosterMsg}</span>}
       </div>
       <div className="codes">
         {codes.map((c) => <span key={c.code} className={`code ${c.joined ? 'used' : ''}`}>{c.code}</span>)}
