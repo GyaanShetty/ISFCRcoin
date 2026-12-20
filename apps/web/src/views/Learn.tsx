@@ -13,8 +13,10 @@ import { Glossary, Lessons } from './Lessons'
 import { AttackLab, HashLab, NonceLab } from './Labs'
 import { LESSONS } from '../teach'
 import { useProgress } from '../progress'
+import { Inside } from './Inside'
 
 const SECTIONS = [
+  { id: 'inside', title: 'How it works inside', blurb: 'Browser, server and chain, step by step, plus forks', cls: 'blue', view: Inside },
   { id: 'lessons', title: 'Lessons', blurb: 'Every ruleset, explained, with a check question', cls: 'paper', view: Lessons },
   { id: 'glossary', title: 'Glossary', blurb: 'Hash, nonce, Merkle root, stake…', cls: 'dark', view: Glossary },
   { id: 'hash', title: 'Hash lab', blurb: 'Change one letter, watch the fingerprint scramble', cls: 'blue', view: HashLab },

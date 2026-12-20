@@ -6,6 +6,7 @@ import { StakePanel } from '../components/StakePanel'
 import { VoteCard } from '../components/Governance'
 import { LotteryPanel } from '../components/LotteryPanel'
 import { Tip } from '../components/Tip'
+import { Checklist } from '../components/Checklist'
 import { GamePanel } from '../components/GamePanel'
 import { ChainStrip } from '../components/ChainStrip'
 import { useCountUp } from '../components/CountUp'
@@ -61,6 +62,7 @@ export function Home() {
       )}
       {m.mining && m.hidden && <div className="banner warn">Keep this tab open with the screen on, or your phone will slow mining down.</div>}
 
+      <Checklist />
       <VoteCard />
 
       <Tip id="home-balance">These are your coins. Your first 100 arrive with the next block, in about 15 seconds.</Tip>

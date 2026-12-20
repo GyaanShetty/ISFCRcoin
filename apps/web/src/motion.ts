@@ -5,7 +5,9 @@
  */
 const last = new Map<string, number>()
 
-export const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+export const reducedMotion = () =>
+  (typeof document !== 'undefined' && document.documentElement.classList.contains('calm')) ||
+  (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 
 export function allow(key: string, ms: number): boolean {
   if (reducedMotion()) return false

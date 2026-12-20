@@ -6,9 +6,11 @@ interface NotifyState {
   toasts: Toast[]
   celebrate: { height: number; key: number } | null
   sheet: number | null // consensus mode whose explanation is open
+  tutorial: boolean
+  account: boolean
 }
 
-let state: NotifyState = { toasts: [], celebrate: null, sheet: null }
+let state: NotifyState = { toasts: [], celebrate: null, sheet: null, tutorial: false, account: false }
 const listeners = new Set<() => void>()
 const set = (p: Partial<NotifyState>) => {
   state = { ...state, ...p }
@@ -36,6 +38,10 @@ export const notify = {
   },
   openSheet(mode: number) { set({ sheet: mode }) },
   closeSheet() { set({ sheet: null }) },
+  openTutorial() { set({ tutorial: true, account: false }) },
+  closeTutorial() { set({ tutorial: false }) },
+  openAccount() { set({ account: true }) },
+  closeAccount() { set({ account: false }) },
 }
 
 export function useNotify(): NotifyState {

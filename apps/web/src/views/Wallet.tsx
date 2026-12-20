@@ -39,7 +39,7 @@ export function Wallet() {
       <div className="wallet-grid">
       <div className="stack">
       <Tip id="wallet-send">To send coins, ask a classmate for their address. It's under Receive on their phone.</Tip>
-      <Send nextNonce={acct?.nextNonce ?? 0} chainId={live.info?.chainId} />
+      <Send nextNonce={acct?.nextNonce ?? 0} chainId={live.info?.chainId} balance={acct?.balance} />
 
       <section className="card stack">
         <h3>Receive</h3>
@@ -59,49 +59,95 @@ export function Wallet() {
   )
 }
 
-function Send({ nextNonce, chainId }: { nextNonce: number; chainId?: string }) {
+function Send({ nextNonce, chainId, balance }: { nextNonce: number; chainId?: string; balance?: string }) {
   const { key } = useWallet()
+  const live = useLive()
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [fee, setFee] = useState('0.1')
+  const [review, setReview] = useState(false)
   const [last, setLast] = useState<SignedTx | null>(null)
+  const [landed, setLanded] = useState<number | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  // Watch for the sent transaction to appear in a block.
+  useEffect(() => {
+    if (!last || landed !== null || !key) return
+    const id = txId(last)
+    api.history(key.address).then((h) => {
+      const hit = h.find((x) => x.txid === id && x.height != null)
+      if (hit) setLanded(hit.height!)
+    }).catch(() => {})
+  }, [live.tipVersion, last, landed])
   if (!key || !chainId) return null
 
+  const bal = balance ? BigInt(balance) : 0n
+  let amt = 0n, feeU = 0n
+  try { amt = amount ? parseISFCR(amount) : 0n; feeU = parseISFCR(fee) } catch { /* shown below */ }
+  const spendable = bal > feeU ? bal - feeU : 0n
+
+  function check(): string {
+    if (!isValidAddress(to)) return 'That address should start with isfcr1. Copy it from the Receive box on your classmate\'s phone.'
+    if (to === key!.address) return 'That is your own address.'
+    if (!amount || amt <= 0n) return 'Enter an amount above zero.'
+    if (amt + feeU > bal) return `Not enough coins: you can send up to ${coins(spendable)} after the fee.`
+    return ''
+  }
+
   async function send() {
-    setErr('')
-    setBusy(true)
+    setErr(''); setBusy(true)
     try {
-      if (!isValidAddress(to)) throw new Error('That doesn’t look like an isfcr1… address')
-      const tx = signTx({ chainId: chainId!, nonce: nextNonce, fee: parseISFCR(fee), body: { type: TxType.Transfer, to, amount: parseISFCR(amount) } }, key!.privateKey, key!.publicKey)
+      const tx = signTx({ chainId: chainId!, nonce: nextNonce, fee: feeU, body: { type: TxType.Transfer, to, amount: amt } }, key!.privateKey, key!.publicKey)
       await api.submitTx(tx)
-      setLast(tx)
-      setAmount('')
+      setLast(tx); setLanded(null); setAmount(''); setReview(false)
     } catch (e) {
-      setErr((e as Error).message)
+      const m = (e as Error).message
+      setErr(/nonce/i.test(m) ? 'Your previous send is still being processed. Wait for the next block and try again.' : m)
     } finally {
       setBusy(false)
     }
   }
 
+  const stage = !last ? -1 : landed !== null ? 2 : 1
   return (
     <section className="card stack">
       <h3>Send</h3>
-      <label className="field"><span>To</span><input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="isfcr1…" /></label>
-      <label className="field"><span>Amount</span><input value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} placeholder="0.0" /></label>
-      <details>
-        <summary>Fee: {fee} ISFCR</summary>
-        <div className="pills" style={{ marginTop: 10 }}>
-          {['0.1', '0.5', '1', '2'].map((f) => <button key={f} className={fee === f ? 'on' : ''} onClick={() => setFee(f)}>{f}</button>)}
+      {!review ? (<>
+        <label className="field"><span>To</span><input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="isfcr1…" /></label>
+        <label className="field"><span>Amount</span><input value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} placeholder="0.0" /></label>
+        <div className="pills quick">
+          {['1', '5', '10'].map((q) => <button key={q} onClick={() => setAmount(q)}>{q}</button>)}
+          <button onClick={() => setAmount(coins(spendable).replace(/,/g, ''))}>Max</button>
         </div>
-        <p className="hint">Miners pick the highest fees first, so a bigger fee gets your transaction in sooner.</p>
-      </details>
-      <button className="primary" disabled={busy || !to || !amount} onClick={send}>{busy ? 'Sending…' : 'Sign & send'}</button>
+        <details>
+          <summary>Fee: {fee} ISFCR</summary>
+          <div className="pills" style={{ marginTop: 10 }}>
+            {['0.1', '0.5', '1', '2'].map((f) => <button key={f} className={fee === f ? 'on' : ''} onClick={() => setFee(f)}>{f}</button>)}
+          </div>
+          <p className="hint">Miners pick the highest fees first, so a bigger fee gets your transaction in sooner.</p>
+        </details>
+        <button className="primary" disabled={!to || !amount} onClick={() => { const e = check(); setErr(e); if (!e) setReview(true) }}>Review</button>
+      </>) : (
+        <div className="review stack">
+          <dl className="sheet-facts">
+            <dt>To</dt><dd className="mono wrap">{to}</dd>
+            <dt>Amount</dt><dd>{coins(amt)} ISFCR</dd>
+            <dt>Fee</dt><dd>{fee} ISFCR</dd>
+            <dt>Total</dt><dd><b>{coins(amt + feeU)} ISFCR</b></dd>
+          </dl>
+          <p className="hint" style={{ margin: 0 }}>Once signed and sent this can't be undone.</p>
+          <div className="grid2">
+            <button onClick={() => setReview(false)}>Edit</button>
+            <button className="primary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Sign & send'}</button>
+          </div>
+        </div>
+      )}
       {err && <div className="error">{err}</div>}
       {last && (
         <div className="stack">
-          <div className="ok">Sent. It goes through when the next block is made.</div>
+          <div className="tracker">
+            {['Signed', 'Waiting', landed !== null ? `In block ${landed}` : 'In a block'].map((t, i) => <span key={i} className={i <= stage ? 'on' : ''}>{t}</span>)}
+          </div>
           <details>
             <summary>See what you signed</summary>
             <p className="hint">Your key signed these exact bytes. Change one and the signature breaks.</p>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { initials, modeName } from './format'
+import { modeName } from './format'
 import { useLive } from './live'
 import { useWallet } from './wallet'
 import { Home } from './views/Home'
@@ -16,6 +16,9 @@ import { Celebrate } from './components/Celebrate'
 import { ModeSheet } from './components/ModeSheet'
 import { notify } from './notify'
 import { Brand } from './components/Logo'
+import { Tutorial } from './components/Tutorial'
+import { AccountButton, AccountMenu } from './components/AccountMenu'
+import { prefs } from './prefs'
 
 const TABS = [
   { id: 'mine', label: 'Mine' },
@@ -50,10 +53,20 @@ export function App() {
   const live = useLive()
   const { key, name } = useWallet()
   useEffect(() => {
-    const on = () => { setRoute(route()); window.scrollTo(0, 0) }
+    const on = () => { setRoute(route()); notify.closeAccount(); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+
+  // Show the walkthrough once, right after joining.
+  useEffect(() => { if (key && name && !prefs.get().tutorialDone) notify.openTutorial() }, [key, name])
+  // Only call it offline after 3s: brief reconnects shouldn't flash a banner.
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    if (live.connected) { setOffline(false); return }
+    const t = setTimeout(() => setOffline(true), 3000)
+    return () => clearTimeout(t)
+  }, [live.connected])
 
   if (tab === 'projector') return <Projector />
   if (tab === 'admin') return <Admin />
@@ -65,7 +78,7 @@ export function App() {
       <div className="side-brand"><Brand /></div>
       <header className="top">
         <div className="hello">
-          <div className="avatar">{initials(name)}</div>
+          <AccountButton />
           <div style={{ minWidth: 0 }}>
             <div className="name">Hi, {name}</div>
             <div className="sub">ISFCRcoin · block #{info?.height ?? '…'}</div>
@@ -76,6 +89,7 @@ export function App() {
           <span className={`dot ${live.connected ? 'on' : ''}`} />{info ? modeName(info.nextMode) : 'offline'}<span className="status-q">?</span>
         </button>
       </header>
+      {offline && <div className="banner warn" style={{ marginBottom: 12 }}>Can't reach the class node. Check you're on the same Wi-Fi; it will reconnect on its own.</div>}
       {info?.scheduledSwitch && (
         <div className="banner switch" style={{ marginBottom: 12 }}>
           Switching to <b>{modeName(info.scheduledSwitch.mode)}</b> at block {info.scheduledSwitch.activateAt}
@@ -84,6 +98,8 @@ export function App() {
       <Toasts />
       <Celebrate />
       <ModeSheet />
+      <Tutorial />
+      <AccountMenu />
       <main key={`${tab}/${sub}`} className="page">
         {/* #/present?code=… (the projector's QR code) lands on Home, where the presence screen reads the code. */}
         {tab === 'wallet' ? <Wallet /> : tab === 'learn' ? <Learn sub={sub} /> : tab === 'ranks' ? <Ranks /> : <Home />}
