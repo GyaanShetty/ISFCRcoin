@@ -11,3 +11,4 @@ ops/.env
 __pycache__/
 *.pyc
 .DS_Store
+docs/video/seg/

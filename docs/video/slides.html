@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ISFCRcoin explainer</title>
+<style>
+html,body{margin:0;background:#0a0a0b;color:#f5f5f7;font-family:-apple-system,'SF Pro Display',Inter,sans-serif;height:100%}
+.s{display:none;box-sizing:border-box;width:100vw;height:100vh;padding:6vh 7vw;flex-direction:column;justify-content:center;gap:3vh}
+.s.on{display:flex}
+h1{font-size:9vh;letter-spacing:-.04em;margin:0;line-height:1}
+h2{font-size:6vh;letter-spacing:-.03em;margin:0}
+p,li{font-size:3.1vh;color:#d6d6dc;line-height:1.4;margin:0}
+.k{color:#8e8e96;font-size:2.4vh;text-transform:uppercase;letter-spacing:.12em}
+.row{display:flex;gap:2.5vw}
+.t{flex:1;border-radius:3vh;padding:3vh 2vw;display:flex;flex-direction:column;gap:1.4vh;min-height:30vh}
+.o{background:#ff4a1c}.b{background:#4257f5}.w{background:#f2f2f4;color:#0a0a0b}.w p{color:#333}.d{background:#222226}
+.t b{font-size:3.6vh}.t p{font-size:2.5vh;color:inherit;opacity:.92}
+.arrow{align-self:center;font-size:5vh;color:#8e8e96}
+code{font-family:ui-monospace,Menlo,monospace;font-size:2.2vh;opacity:.8}
+.chain{display:flex;gap:1.2vw;align-items:center}.blk{width:9vh;height:8vh;border-radius:2vh;background:#f2f2f4;color:#0a0a0b;display:grid;place-items:center;font-weight:700;font-size:3vh}.blk.n{background:#4257f5;color:#fff}.blk.x{background:#ff5a4e;color:#fff}
+ul{margin:0;padding-left:1.2em;display:grid;gap:1.4vh}
+</style></head><body>
+<section class="s" id="1"><span class="k">Classroom blockchain lab</span><h1>ISFCRcoin</h1><p>A live blockchain that a whole class runs from their phones, where the rules for making blocks can be changed mid-session by a vote.</p></section>
+
+<section class="s" id="2"><h2>What it is</h2><ul>
+<li>A real chain: signed transactions, hashed blocks, a shared ledger.</li>
+<li>About 100 students join from a browser. No install, no accounts.</li>
+<li>Nine consensus modes: Proof of Work, Dynamic PoW, Proof of Stake, VRF lottery, Proof of Knowledge, Quiz-to-Vote, Proof of Presence, Peer Vouching, simulated PoET.</li>
+<li>The instructor, or the class by vote, switches modes on-chain. Everyone watches what changes.</li></ul></section>
+
+<section class="s" id="3"><h2>Three parts, one protocol</h2><div class="row">
+<div class="t o"><b>Frontend</b><p>React app in the browser. Holds your key, signs transactions, mines in a Web Worker, listens to a live WebSocket feed.</p><code>apps/web</code></div>
+<div class="t b"><b>Seed node</b><p>Fastify server. Validates everything, keeps the block tree and mempool, saves to SQLite, broadcasts to every phone and peer node.</p><code>apps/node</code></div>
+<div class="t w"><b>Core library</b><p>Blocks, transactions, state, consensus rules. The same code runs on the phone and the server, so hashes match byte for byte.</p><code>packages/core</code></div>
+</div></section>
+
+<section class="s" id="4"><h2>A transfer, end to end</h2><div class="row">
+<div class="t o"><b>1. Sign</b><p>Wallet builds to, amount, fee, nonce, chain id and signs the bytes with Ed25519.</p></div><div class="arrow">›</div>
+<div class="t d"><b>2. Submit</b><p>POST /api/tx sends the signed transaction to the node.</p></div><div class="arrow">›</div>
+<div class="t b"><b>3. Check & queue</b><p>Node re-verifies the signature, nonce and balance, then holds it in the mempool, highest fee first.</p></div><div class="arrow">›</div>
+<div class="t w"><b>4. Broadcast</b><p>Every phone and peer node hears about it over WebSocket.</p></div>
+</div></section>
+
+<section class="s" id="5"><h2>A block, end to end</h2><div class="row">
+<div class="t o"><b>Template</b><p>The miner fetches the parent, target and transactions to include.</p></div><div class="arrow">›</div>
+<div class="t d"><b>Prove</b><p>Hash nonces with SHA-256, or sign with stake, or show a VRF ticket, depending on the mode.</p></div><div class="arrow">›</div>
+<div class="t b"><b>Validate</b><p>The node checks the proof against the rules expected at that height, then every transaction.</p></div><div class="arrow">›</div>
+<div class="t w"><b>Apply</b><p>applyBlock makes a new state. The heaviest branch of the block tree is the main chain.</p></div>
+</div></section>
+
+<section class="s" id="6"><h2>Changing the rules</h2><p>A ProposeConsensus transaction schedules a new mode at a future height. The instructor's proposal passes at once; otherwise stake-weighted votes must reach half the circulating supply.</p>
+<div class="chain"><div class="blk">38</div><div class="blk">39</div><div class="blk">40</div><div class="arrow">|</div><div class="blk n">41</div><div class="blk n">42</div><div class="blk n">43</div></div>
+<p>Each block is judged by the rules of its own height, so history before the switch stays valid.</p></section>
+
+<section class="s" id="7"><h2>Forks</h2><div class="row">
+<div class="t d"><b>Temporary fork</b><p>Two miners find the same height at once. The node keeps both, follows the branch with more weight, and puts the losing branch's transactions back in the mempool. That is a reorg.</p></div>
+<div class="t o"><b>Hard fork</b><p>A node started with OLD_RULES=1 ignores the vote. After the switch it rejects new-rule blocks and builds its own chain. The two never agree again.</p></div>
+</div>
+<div class="chain"><div class="blk">5</div><div class="blk">6</div><div class="blk n">7</div><div class="blk n">8</div><span style="width:2vw"></span><div class="blk x">7</div><div class="blk x">8</div></div></section>
+
+<section class="s" id="8"><h2>Built for a real room</h2><ul>
+<li>Join codes or a pasted class roster; no open sign-up in production.</li>
+<li>Per-IP rate limits, admin lockout after failed attempts, capped share batches, 1000-client WebSocket cap.</li>
+<li>Refuses to start in production with dev keys or a weak admin token.</li>
+<li>State in SQLite: restart the node and the chain and mempool come back.</li>
+<li>Same test vectors checked by TypeScript and an independent Python CLI.</li></ul></section>
+
+<section class="s" id="9"><h2>Using it in a lab</h2><div class="row">
+<div class="t o"><b>Join</b><p>Scan or open the class URL, get a key and faucet coins, send to a classmate.</p></div>
+<div class="t b"><b>Compare</b><p>Mine under each mode. Record block time, who wins, how fair it feels.</p></div>
+<div class="t w"><b>Break it</b><p>Watch forks and reorgs, vote on a switch, then split the network with a hard fork.</p></div>
+</div><p>A printable lab manual with observation tables and analysis questions ships in docs/.</p></section>
+
+<section class="s" id="10"><h2>Why it matters for research</h2><ul>
+<li>Most consensus studies use simulators. This runs many mechanisms on one codebase with real phones, real latency and real people.</li>
+<li>Same conditions for every mode, so fairness, block-time stability, fork rate and reward concentration can be compared directly.</li>
+<li>Rule upgrades and hard forks, among the riskiest events on production chains, can be rehearsed and measured safely.</li>
+<li>Governance behaviour becomes observable: how people vote when their own stake is at risk.</li></ul></section>
+
+<section class="s" id="11"><span class="k">ISFCRcoin</span><h1>Make a block.<br>Change the rules.<br>See what breaks.</h1></section>
+<script>const show=()=>{document.querySelectorAll('.s').forEach(s=>s.classList.toggle('on',s.id===(location.hash.slice(1)||'1')))};addEventListener('hashchange',show);show()</script>
+</body></html>
