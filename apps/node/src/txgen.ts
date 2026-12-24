@@ -9,13 +9,23 @@ function randInt(min: number, max: number): number {
   return min + Math.floor(Math.random() * (max - min + 1))
 }
 
+/** Top a bot up when it runs this low, but leave the faucet enough for a whole class. */
+const BOT_LOW = 5n * UNIT
+const FAUCET_RESERVE = 50_000n * UNIT
+const TOPUP_BLOCKS = 10
+
+export function botKeys(chainId: string, count: number): KeyPair[] {
+  return Array.from({ length: count }, (_, i) => keyPairFromPrivate(sha256(utf8ToBytes(`txgen:${chainId}:${i}`))))
+}
+
 /**
  * Bot wallets that keep the mempool busier than one block can hold, with a
  * spread of fees, so fee-priority selection is visible to students.
  */
 export class TxGenerator {
   private timer: NodeJS.Timeout | null = null
-  private funded = new Set<string>() // `${chainId}:${address}`
+  private funded = new Map<string, number>() // `${chainId}:${address}` → height of the last top-up
+  private cache: { chainId: string; keys: KeyPair[] } | null = null
   private staked = new Set<string>()
 
   constructor(private node: IsfcrNode, private botCount: number, private intervalMs: number) {}
@@ -24,9 +34,11 @@ export class TxGenerator {
     return this.timer !== null
   }
 
+  /** Only wallets the chain knows as bots, so none of them can ever count in a vote. */
   bots(): KeyPair[] {
-    const chainId = this.node.chain.genesis.chainId
-    return Array.from({ length: this.botCount }, (_, i) => keyPairFromPrivate(sha256(utf8ToBytes(`txgen:${chainId}:${i}`))))
+    const g = this.node.chain.genesis
+    if (this.cache?.chainId !== g.chainId) this.cache = { chainId: g.chainId, keys: botKeys(g.chainId, this.botCount) }
+    return this.cache.keys.filter((k) => g.nonVoters?.includes(k.address))
   }
 
   start(): void {
@@ -40,13 +52,15 @@ export class TxGenerator {
   }
 
   private fundBots(bots: KeyPair[]): void {
-    const chainId = this.node.chain.genesis.chainId
+    const state = this.node.chain.tip.state
+    if (getAccount(state, state.genesis.faucetAddress).balance < FAUCET_RESERVE) return
     for (const bot of bots) {
-      const key = `${chainId}:${bot.address}`
-      if (this.funded.has(key)) continue
+      const key = `${state.genesis.chainId}:${bot.address}`
+      const last = this.funded.get(key)
+      if (getAccount(state, bot.address).balance >= BOT_LOW || (last !== undefined && state.height < last + TOPUP_BLOCKS)) continue
       try {
         this.node.faucetSend(bot.address, BOT_FUNDING)
-        this.funded.add(key)
+        this.funded.set(key, state.height)
       } catch {
         // faucet busy or empty; retry next tick
       }
@@ -72,6 +86,7 @@ export class TxGenerator {
 
   tick(): void {
     const bots = this.bots()
+    if (!bots.length) return
     this.fundBots(bots)
     this.stakeBots(bots)
     const state = this.node.chain.tip.state

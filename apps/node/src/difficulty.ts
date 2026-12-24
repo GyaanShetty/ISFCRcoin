@@ -35,6 +35,12 @@ export class DifficultyService {
   scale = 1
 
   private recentDt: number[] = []
+  /** The host's own bots: their speed is set, not estimated, so they need no shares. */
+  private known = new Map<Address, number>()
+
+  setKnown(rates: Map<Address, number>): void {
+    this.known = rates
+  }
 
   /**
    * Called for each new Dynamic PoW block with the time since its parent. Uses the
@@ -71,6 +77,8 @@ export class DifficultyService {
   }
 
   hashrate(address: Address, now = Date.now()): number {
+    const known = this.known.get(address)
+    if (known !== undefined) return known
     const list = this.shares.get(address)
     if (!list?.length) return 0
     const span = Math.min(WINDOW_MS, Math.max(MIN_WINDOW_MS, now - this.firstSeen.get(address)!))
@@ -79,7 +87,7 @@ export class DifficultyService {
 
   activeMiners(now = Date.now()): Address[] {
     this.prune(now)
-    return [...this.shares.keys()]
+    return [...new Set([...this.known.keys(), ...this.shares.keys()])]
   }
 
   /** Expected hashes this miner must do per block for equal odds. */

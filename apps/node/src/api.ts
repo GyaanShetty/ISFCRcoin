@@ -382,7 +382,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   // Student accounts
   const users = (req: FastifyRequest) => (Array.isArray(body(req).usernames) ? body(req).usernames : []).map(String).slice(0, 1000) as string[]
   app.get('/api/admin/students', { preHandler: admin }, async () =>
-    ({ students: node.students.list(), mailReady: node.students.mailReady, sending: node.students.busy, url: node.config.publicUrl ?? null }))
+    ({ students: node.students.list(), mailReady: node.students.mailReady, sending: node.students.busy, simple: node.students.simple, url: node.config.publicUrl ?? null }))
   app.post('/api/admin/students', { preHandler: admin }, async (req) => node.students.add(String(body(req).text ?? '')))
   app.post('/api/admin/students/email', { preHandler: admin }, async (req) => ({ sending: node.students.startSending(users(req)) }))
   app.post('/api/admin/students/passwords', { preHandler: admin }, async (req) => ({ logins: await node.students.passwords(users(req)) }))
@@ -394,9 +394,11 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   app.post('/api/admin/consensus', { preHandler: admin }, async (req: FastifyRequest) =>
     ({ txid: node.proposeConsensus(Number(body(req).mode), Number(body(req).activateIn ?? 5)) }))
 
-  app.post('/api/admin/txgen', { preHandler: admin }, async (req: FastifyRequest) => {
-    body(req).on ? node.txgen.start() : node.txgen.stop()
-    return { running: node.txgen.running }
+  app.post('/api/admin/bots', { preHandler: admin }, async (req: FastifyRequest) => {
+    const { on, hashrate } = body(req)
+    if (hashrate !== undefined && !(Number(hashrate) >= 0)) throw bad('hashrate must be a number')
+    node.setBots({ on: on === undefined ? undefined : !!on, hashrate: hashrate === undefined ? undefined : Number(hashrate) })
+    return { on: node.txgen.running, hashrate: node.botMiner.hashrate }
   })
 
   app.post('/api/admin/reset', { preHandler: admin }, async () => ({ genesis: genesisToJSON(node.reset()) }))
@@ -419,7 +421,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   /** Lets the admin page check a token before showing controls. */
   app.get('/api/admin/status', { preHandler: admin }, async () => ({
-    txgen: node.txgen.running,
+    bots: { on: node.txgen.running, count: node.txgen.bots().length, hashrate: node.botMiner.hashrate, mining: node.botMiner.mining },
     openJoin: node.config.openJoin,
     login: node.config.login,
     dishonest: node.dishonest,

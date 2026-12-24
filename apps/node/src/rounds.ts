@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import {
   type Address, ConsensusMode, HOST_ATTESTED_MODES, TxType, ValidationError, Writer, actionBytes, addressFromPublicKey, bytesToBigInt,
-  bytesToHex, expectedMode, hexToBytes, isRegistered, issueCert, roundOpensAt, sealHostBlock, sha256, utf8ToBytes, verify,
+  bytesToHex, expectedMode, hexToBytes, isNonVoter, isRegistered, issueCert, roundOpensAt, sealHostBlock, sha256, utf8ToBytes, verify,
 } from '@isfcr/core'
 import type { ChainNode } from './chain'
 import type { IsfcrNode } from './node'
@@ -181,11 +181,11 @@ class QuizVoteGame implements Game {
   private q: Question = QUESTIONS[0]
   private candidates = new Set<Address>()
   private ballots = new Map<Address, { choice: number; vote: Address }>()
-  constructor(private bank: () => Question[], private botCandidates: () => Address[]) {}
+  constructor(private bank: () => Question[]) {}
   start(r: Round) {
     const bank = this.bank()
     this.q = bank[Number((bytesToBigInt(sha256(hexToBytes(r.prevHash))) >> 8n) % BigInt(bank.length))]
-    this.candidates = new Set(this.botCandidates().slice(0, 2))
+    this.candidates = new Set()
     this.ballots.clear()
   }
   act(r: Round, who: Address, action: string, body: Record<string, any>) {
@@ -245,14 +245,14 @@ class VouchGame implements Game {
   private candidates = new Set<Address>()
   private vouches = new Map<Address, Address>() // voucher → candidate
   private trustCache: { tip: string; trust: Map<Address, number> } | null = null
-  constructor(private node: IsfcrNode, private botCandidates: () => Address[]) {}
+  constructor(private node: IsfcrNode) {}
   trust(): Map<Address, number> {
     const tip = this.node.chain.tip.hash
     if (this.trustCache?.tip === tip) return this.trustCache.trust
     const g = this.node.chain.genesis
     const peers = new Map<Address, Set<Address>>()
     const link = (a: Address, b: Address) => {
-      if (a === b) return
+      if (a === b || isNonVoter(g, a, Infinity) || isNonVoter(g, b, Infinity)) return
       ;(peers.get(a) ?? peers.set(a, new Set()).get(a)!).add(b)
       ;(peers.get(b) ?? peers.set(b, new Set()).get(b)!).add(a)
     }
@@ -271,7 +271,7 @@ class VouchGame implements Game {
     return trust
   }
   start() {
-    this.candidates = new Set(this.botCandidates().slice(0, 2))
+    this.candidates = new Set()
     this.vouches.clear()
   }
   act(r: Round, who: Address, action: string, body: Record<string, any>) {
@@ -321,8 +321,8 @@ const PROPOSE_WINDOW_MS = 8_000
 
 /**
  * Runs the active host game each slot, signs the winner's certificate, and keeps the
- * chain alive: bots that win propose themselves, and if nobody qualifies (or the winner
- * doesn't show up) the host makes an empty block with its own key.
+ * chain alive: bots never stand or vote, but if nobody qualifies (or the winner doesn't
+ * show up) one of them makes the block. With bots off, the host does it with its own key.
  */
 export class RoundService {
   private secret = randomBytes(32)
@@ -335,13 +335,12 @@ export class RoundService {
 
   constructor(private node: IsfcrNode, private bots: () => { address: Address; privateKey: Uint8Array; publicKey: Uint8Array }[]) {
     const bank = () => this.customQuestions ?? QUESTIONS
-    const botAddrs = () => this.bots().map((b) => b.address)
     this.games = new Map<ConsensusMode, Game>([
       [ConsensusMode.PoET, new PoETGame(this.secret)],
       [ConsensusMode.PoP, new PresenceGame(this.secret)],
       [ConsensusMode.PoK, new KnowledgeGame(bank)],
-      [ConsensusMode.QtV, new QuizVoteGame(bank, botAddrs)],
-      [ConsensusMode.PoV, new VouchGame(node, botAddrs)],
+      [ConsensusMode.QtV, new QuizVoteGame(bank)],
+      [ConsensusMode.PoV, new VouchGame(node)],
     ])
   }
 
@@ -422,6 +421,7 @@ export class RoundService {
     if (!c) throw new ValidationError('no game is running')
     const who = addressFromPublicKey(publicKey)
     if (!verify(signature, actionBytes(c.round.chainId, c.round.height, action, body), publicKey)) throw new ValidationError('bad signature')
+    if (isNonVoter(this.node.chain.genesis, who, c.round.height)) throw new ValidationError('bots cannot take part')
     if (!isRegistered(this.node.chain.tip.state, who)) throw new ValidationError('only people holding coins can play')
     return c.game.act(c.round, who, action, body, signature)
   }
@@ -455,12 +455,13 @@ export class RoundService {
       this.proposedFor.add(round.prevHash)
       return this.propose(bot, this.decided!.cert)
     }
-    // Nobody qualified in time, or the human winner didn't propose: the host makes an empty block.
+    // Nobody qualified in time, or the human winner didn't propose: a bot fills in, or the host.
     const stalled = this.decided ? now > this.decided.at + PROPOSE_WINDOW_MS : now > round.opensAt + game.graceMs
     if (stalled) {
       this.proposedFor.add(round.prevHash)
-      const host = this.node.config.instructor
-      this.propose(host, this.certify(round, game, host.address, h32('fallback', round.prevHash)))
+      const bots = this.bots()
+      const stand = bots.length ? bots[round.height % bots.length] : this.node.config.instructor
+      this.propose(stand, this.certify(round, game, stand.address, h32('fallback', round.prevHash)))
     }
   }
 }

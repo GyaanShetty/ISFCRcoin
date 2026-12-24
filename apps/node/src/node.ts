@@ -18,7 +18,8 @@ import { makeMailer } from './mailer'
 import { Mempool } from './mempool'
 import { Store, genesisFromJSON } from './store'
 import { Students } from './students'
-import { TxGenerator } from './txgen'
+import { TxGenerator, botKeys } from './txgen'
+import { BotMiner } from './botminer'
 
 const FAUCET_ALLOCATION = 200_000n * UNIT
 const INSTRUCTOR_ALLOCATION = 1_000n * UNIT
@@ -41,6 +42,7 @@ export class IsfcrNode extends EventEmitter {
   readonly mempool: Mempool
   readonly store: Store
   readonly txgen: TxGenerator
+  readonly botMiner: BotMiner
   readonly difficulty = new DifficultyService()
   readonly pos: PosService
   readonly lottery: LotteryService
@@ -55,9 +57,10 @@ export class IsfcrNode extends EventEmitter {
   constructor(readonly config: NodeConfig) {
     super()
     this.store = new Store(config.dbPath)
-    this.students = new Students(this.store, makeMailer(config.smtpUrl, config.mailFrom), () => config.publicUrl ?? `http://localhost:${config.port}`)
+    this.students = new Students(this.store, config.emailLogins ? makeMailer(config.smtpUrl, config.mailFrom) : null, () => config.publicUrl ?? `http://localhost:${config.port}`, !config.emailLogins)
     this.mempool = new Mempool(new Set([config.faucet.address]))
     this.txgen = new TxGenerator(this, config.txgen.bots, config.txgen.intervalMs)
+    this.botMiner = new BotMiner(this, Number(this.store.getMeta('botHashrate') ?? config.txgen.hashrate))
     const bots = () => (this.txgen.running ? this.txgen.bots() : [])
     this.pos = new PosService(this, bots)
     this.lottery = new LotteryService(this, bots)
@@ -71,9 +74,15 @@ export class IsfcrNode extends EventEmitter {
       g = this.newGenesis(1)
       this.store.setGenesis(g)
     }
+    const stored = this.store.loadBlocks()
+    if (!g.nonVoters && !this.config.followPeer) {
+      // A chain from before bots were left out of votes: apply the rule from the next block on.
+      g = { ...g, nonVoters: this.botAddresses(g.chainId), nonVotersFrom: stored.reduce((h, b) => Math.max(h, b.height), 0) + 1 }
+      this.store.setGenesis(g)
+    }
     this.initChain(g)
     this.replaying = true
-    for (const row of this.store.loadBlocks()) {
+    for (const row of stored) {
       try {
         this.chain.addBlock(blockFromJSON(JSON.parse(row.json)))
       } catch (e) {
@@ -81,11 +90,36 @@ export class IsfcrNode extends EventEmitter {
       }
     }
     this.replaying = false
+    this.difficulty.clear() // whoever was mining before the restart says nothing about who is mining now
     this.restoreMempool()
-    if (this.config.txgen.enabled) this.txgen.start()
+    if ((this.store.getMeta('bots') ?? (this.config.txgen.enabled ? '1' : '0')) === '1') this.txgen.start()
     this.pos.start()
     this.lottery.start()
     this.rounds.start()
+    if (this.txgen.running) this.botMiner.start()
+  }
+
+  private botAddresses(chainId: string): Address[] {
+    return botKeys(chainId, this.config.txgen.bots).map((k) => k.address)
+  }
+
+  /** Instructor switch: all bot activity, and how fast the bots mine. Remembered across restarts. */
+  setBots({ on, hashrate }: { on?: boolean; hashrate?: number }): void {
+    if (hashrate !== undefined) {
+      this.botMiner.setHashrate(hashrate)
+      this.store.setMeta('botHashrate', String(this.botMiner.hashrate))
+    }
+    if (on !== undefined) {
+      this.store.setMeta('bots', on ? '1' : '0')
+      if (on) { this.txgen.start(); this.botMiner.start() } else { this.botMiner.stop(); this.txgen.stop() }
+    }
+    this.emit('settings')
+  }
+
+  /** The rules the next block must follow. */
+  nextMode(): ConsensusMode {
+    const s = this.chain.tip.state
+    return expectedMode(s, s.height + 1, { ignoreGovernance: this.config.oldRules })
   }
 
   /** Re-admits txs that were pending when the node last stopped (stale ones are dropped). */
@@ -108,8 +142,9 @@ export class IsfcrNode extends EventEmitter {
   }
 
   private newGenesis(session: number): GenesisConfig {
+    const chainId = `${this.config.chainName}-s${session}-${Date.now().toString(36)}`
     return {
-      chainId: `${this.config.chainName}-s${session}-${Date.now().toString(36)}`,
+      chainId,
       timestamp: Date.now(),
       faucetAddress: this.config.faucet.address,
       faucetAllocation: FAUCET_ALLOCATION,
@@ -117,6 +152,7 @@ export class IsfcrNode extends EventEmitter {
       instructorAllocation: INSTRUCTOR_ALLOCATION,
       initialMode: Mode.GlobalPoW,
       initialTarget: this.config.initialTarget,
+      nonVoters: this.botAddresses(chainId),
     }
   }
 
@@ -154,6 +190,7 @@ export class IsfcrNode extends EventEmitter {
       this.pos.onTip(tip)
       this.lottery.onTip(tip)
       this.rounds.onTip(tip)
+      this.botMiner.onTip()
       this.activity.onTip(tip, removed.length)
       this.emit('tip', { tip, reorgDepth: removed.length })
     }
@@ -280,7 +317,7 @@ export class IsfcrNode extends EventEmitter {
 
   /** Exchanges a join code for a session token. With openJoin, any name works as a code. */
   join(rawCode: string, name?: string): string {
-    if (this.config.login === 'accounts') throw new ValidationError('sign in with the username and password from your email')
+    if (this.config.login === 'accounts') throw new ValidationError('sign in with your username and password')
     const code = rawCode.trim().toUpperCase()
     if (!code) throw new ValidationError('join code required')
     if (code.length > 32) throw new ValidationError('join code too long')
@@ -369,13 +406,17 @@ export class IsfcrNode extends EventEmitter {
     this.seenShares.clear()
     this.falseBlocks.length = 0
     this.initChain(g)
+    this.botMiner.onTip()
     this.emit('reset', g)
     return g
   }
 
   adoptGenesisJSON(j: unknown): void {
     const g = genesisFromJSON(j)
-    if (g.chainId !== this.chain.genesis.chainId) this.reset(g)
+    if (g.chainId !== this.chain.genesis.chainId) return void this.reset(g)
+    // Same chain, but the peer has since left its bots out of votes: follow the same rule.
+    Object.assign(this.chain.genesis, { nonVoters: g.nonVoters, nonVotersFrom: g.nonVotersFrom })
+    this.store.setGenesis(this.chain.genesis)
   }
 
   balanceOf(addr: Address) {
@@ -385,6 +426,7 @@ export class IsfcrNode extends EventEmitter {
   }
 
   close(): void {
+    this.botMiner.stop()
     this.txgen.stop()
     this.pos.stop()
     this.lottery.stop()

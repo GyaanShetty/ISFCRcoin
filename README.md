@@ -8,6 +8,8 @@ back to back on one chain.
 VRF Lottery, Proof of Knowledge, Quiz-to-Vote, Proof of Presence (rotating projector QR), Proof of Peer Vouching
 and Simulated PoET. Switching is itself an on-chain transaction: the instructor key, or a coin-weighted class vote.
 
+**New here? Read [ISFCRcoin explained](docs/ISFCRcoin_Explained.md)**: how it all works, with diagrams, and how to run a lab.
+
 ## Layout
 
 | Path | What |
@@ -27,7 +29,8 @@ npm run build                                   # builds the web app
 npm run start -w @isfcr/node                    # node + app on http://localhost:8080
 ```
 
-Students open the node's address on the same network. The instructor page is `/#/admin`
+Bots start mining and sending payments right away. Students open the node's address on the same network
+and sign in; add them on the instructor page first. The instructor page is `/#/admin`
 (set `ADMIN_TOKEN`, `FAUCET_SEED` and `INSTRUCTOR_SEED` for a real session: see `ops/.env.example`).
 
 Headless miners and a classroom load test:

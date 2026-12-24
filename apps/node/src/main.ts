@@ -27,7 +27,7 @@ console.log(`  local:  http://localhost:${config.port}`)
 for (const ip of lan) console.log(`  lan:    http://${ip}:${config.port}`)
 console.log(`  faucet: ${config.faucet.address}`)
 console.log(`  instructor: ${config.instructor.address}${config.oldRules ? '  [OLD RULES: ignoring governance]' : ''}`)
-console.log(`  sign-in: ${{ accounts: 'username and password', codes: 'join codes', open: 'any name' }[config.login]}${config.login === 'accounts' && !node.students.mailReady ? ' (email not set up: see .env.example)' : ''}`)
+console.log(`  sign-in: ${{ accounts: 'username and password', codes: 'join codes', open: 'any name' }[config.login]}${config.login === 'accounts' && config.emailLogins && !node.students.mailReady ? ' (email not set up: see .env.example)' : ''}`)
 if (peers.length) console.log(`  peers:  ${config.peers.join(', ')}${config.followPeer ? ' (following)' : ''}`)
 
 const shutdown = async () => {

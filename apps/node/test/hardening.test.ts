@@ -24,7 +24,7 @@ import { IsfcrNode } from '../src/node'
 
 describe('roster', () => {
   it('only roster IDs can join; junk is rejected', () => {
-    const node = new IsfcrNode(loadConfig({ DB_PATH: ':memory:', TXGEN: '0', INITIAL_WORK: '16', JOIN_CODES: '1' }).config)
+    const node = new IsfcrNode(loadConfig({ DB_PATH: ':memory:', TXGEN: '0', BOT_HASHRATE: '0', INITIAL_WORK: '16', JOIN_CODES: '1' }).config)
     const r = node.importRoster(['pes1ug22cs001', ' PES1UG22CS002 ', 'x', 'bad id!', 'PES1UG22CS001'])
     expect(r.added).toBe(2)
     expect(r.rejected.length).toBe(2)

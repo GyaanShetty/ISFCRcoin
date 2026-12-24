@@ -32,6 +32,10 @@ export interface GenesisConfig {
   instructorAllocation?: bigint
   initialMode: ConsensusMode
   initialTarget: bigint
+  /** Bot wallets. They mine, stake and pay like anyone, but can't vote and their coins don't count in votes. */
+  nonVoters?: Address[]
+  /** First block height `nonVoters` applies to (chains started before the rule keep their history). Defaults to 0. */
+  nonVotersFrom?: number
 }
 
 export interface ChainState {
@@ -143,29 +147,35 @@ export function cappedReward(s: ChainState, height: number): bigint {
   return r < room ? r : room
 }
 
+/** Is this wallet left out of votes at `height`? */
+export function isNonVoter(g: GenesisConfig, addr: Address, height: number): boolean {
+  return !!g.nonVoters && height >= (g.nonVotersFrom ?? 0) && g.nonVoters.includes(addr)
+}
+
 /** Votes are weighted by balance + stake. */
-export function votingWeight(s: ChainState, voters: Iterable<Address>): bigint {
+export function votingWeight(s: ChainState, voters: Iterable<Address>, height = s.height + 1): bigint {
   let w = 0n
   for (const v of voters) {
+    if (isNonVoter(s.genesis, v, height)) continue
     const a = getAccount(s, v)
     w += a.balance + a.stake
   }
   return w
 }
 
-/** Coins that can vote: everything except the host's faucet and instructor accounts. */
-export function circulatingSupply(s: ChainState): bigint {
+/** Coins that can vote: everything except the host's faucet and instructor accounts, and bots. */
+export function circulatingSupply(s: ChainState, height = s.height + 1): bigint {
   let total = 0n
   for (const [addr, a] of s.accounts) {
-    if (addr !== s.genesis.faucetAddress && addr !== s.genesis.instructorAddress) total += a.balance + a.stake
+    if (addr !== s.genesis.faucetAddress && addr !== s.genesis.instructorAddress && !isNonVoter(s.genesis, addr, height)) total += a.balance + a.stake
   }
   return total
 }
 
 function maybePass(s: ChainState, p: Proposal, height: number): void {
   if (p.passed || height >= p.activateAt) return
-  const support = votingWeight(s, p.votesFor)
-  const total = circulatingSupply(s)
+  const support = votingWeight(s, p.votesFor, height)
+  const total = circulatingSupply(s, height)
   if (total > 0n && support * 2n >= total) markPassed(s, p)
 }
 
@@ -205,6 +215,7 @@ export function applyTx(s: ChainState, tx: SignedTx, height: number): bigint {
       acc.balance += b.amount
       break
     case TxType.ProposeConsensus: {
+      if (isNonVoter(s.genesis, from, height)) throw new ValidationError('bots cannot propose rule changes')
       if (b.activateAt <= height) throw new ValidationError('activateAt must be in the future')
       if (!(b.mode in ConsensusMode)) throw new ValidationError('unknown consensus mode')
       const id = txId(tx)
@@ -218,6 +229,7 @@ export function applyTx(s: ChainState, tx: SignedTx, height: number): bigint {
       break
     }
     case TxType.Vote: {
+      if (isNonVoter(s.genesis, from, height)) throw new ValidationError('bots cannot vote')
       const p = s.proposals.get(b.proposalId)
       if (!p) throw new ValidationError('unknown proposal')
       if (height >= p.activateAt) throw new ValidationError('voting closed')

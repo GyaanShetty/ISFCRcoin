@@ -106,7 +106,7 @@ export function GovernancePage() {
       <section className="card stack">
         <h3>Propose a switch</h3>
         <p className="hint" style={{ margin: 0 }}>
-          Changing the rules is itself a transaction. Holders vote with their coins; the switch passes once “yes” holds half of all coins in circulation,
+          Changing the rules is itself a transaction. Holders vote with their coins; the switch passes once “yes” holds half of all coins the class owns. Bots can't vote and their coins don't count,
           and every node activates it at the same block. (The instructor's key can skip the vote.)
         </p>
         <div className="pills">

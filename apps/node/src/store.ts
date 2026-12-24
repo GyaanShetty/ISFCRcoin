@@ -17,7 +17,7 @@ export interface StoredBlock {
 export interface StudentRow {
   username: string
   name: string
-  email: string
+  email: string | null
   salt: string | null
   hash: string | null
   token: string | null
@@ -47,9 +47,21 @@ export class Store {
         id INTEGER PRIMARY KEY AUTOINCREMENT, chain_id TEXT NOT NULL, ended_at INTEGER NOT NULL,
         height INTEGER NOT NULL, leaderboard TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS students (
-        username TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, salt TEXT, hash TEXT,
+        username TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, salt TEXT, hash TEXT,
         token TEXT UNIQUE, address TEXT UNIQUE, emailed_at INTEGER, mail_error TEXT, created_at INTEGER NOT NULL);
     `)
+    // Early versions required an email address; accounts can now exist without one.
+    const cols = this.db.prepare('PRAGMA table_info(students)').all() as { name: string; notnull: number }[]
+    if (cols.find((c) => c.name === 'email')?.notnull) {
+      this.db.exec(`BEGIN;
+        CREATE TABLE students_new (
+          username TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, salt TEXT, hash TEXT,
+          token TEXT UNIQUE, address TEXT UNIQUE, emailed_at INTEGER, mail_error TEXT, created_at INTEGER NOT NULL);
+        INSERT INTO students_new SELECT username, name, email, salt, hash, token, address, emailed_at, mail_error, created_at FROM students;
+        DROP TABLE students;
+        ALTER TABLE students_new RENAME TO students;
+        COMMIT;`)
+    }
     try {
       this.db.exec('ALTER TABLE join_codes ADD COLUMN name TEXT')
     } catch {
@@ -84,7 +96,7 @@ export class Store {
     return this.db.prepare('SELECT * FROM students ORDER BY created_at, username').all() as unknown as StudentRow[]
   }
 
-  addStudent(username: string, name: string, email: string): void {
+  addStudent(username: string, name: string, email: string | null): void {
     this.db.prepare('INSERT INTO students (username, name, email, created_at) VALUES (?, ?, ?, ?)').run(username, name, email, Date.now())
   }
 
@@ -239,5 +251,6 @@ export function genesisFromJSON(j: any): GenesisConfig {
     instructorAllocation: BigInt(j.instructorAllocation ?? 0),
     initialMode: Number(j.initialMode),
     initialTarget: BigInt('0x' + j.initialTarget),
+    ...(Array.isArray(j.nonVoters) ? { nonVoters: j.nonVoters.map(String), nonVotersFrom: Number(j.nonVotersFrom ?? 0) } : {}),
   }
 }

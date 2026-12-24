@@ -167,6 +167,7 @@ function QuizVote({ secs, name }: { secs: number; name: (a: string) => string })
         <Choices s={{ ...s, answer: closed ? s.answer : choice ?? null }} disabled={!!s.voted || closed} onPick={setChoice} />
         <span className="muted">Vote for</span>
         <div className="list">
+          {candidates.length === 0 && <p className="hint">Nobody is standing yet. Put yourself forward.</p>}
           {candidates.map((c) => (
             <button key={c} className="item" disabled={!!s.voted || closed || choice === null || c === key?.address}
               onClick={() => run(() => act('ballot', { choice, vote: c }), 'Vote cast.')}>
@@ -205,6 +206,7 @@ function Vouch({ secs, name }: { secs: number; name: (a: string) => string }) {
       </div>
       <section className="card stack">
         <div className="list">
+          {cands.length === 0 && <p className="hint">Nobody is standing yet. Put yourself forward.</p>}
           {cands.map(([c, w]) => (
             <button key={c} className="item" disabled={!!s.vouchedFor || c === key?.address} onClick={() => run(() => act('vouch', { for: c }), 'Vouched.')}>
               <span className="t">{name(c)}</span>

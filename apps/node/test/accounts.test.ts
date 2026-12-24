@@ -9,7 +9,7 @@ const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!() })
 
 async function setup(env: Record<string, string> = {}) {
-  const node = new IsfcrNode(loadConfig({ DB_PATH: ':memory:', TXGEN: '0', INITIAL_WORK: '16', ...env }).config)
+  const node = new IsfcrNode(loadConfig({ DB_PATH: ':memory:', TXGEN: '0', BOT_HASHRATE: '0', INITIAL_WORK: '16', EMAIL_LOGINS: '1', ...env }).config)
   node.start()
   const app = await buildApi(node)
   cleanups.push(async () => { await app.close(); node.close() })
@@ -83,9 +83,22 @@ describe('student accounts', () => {
     expect((await call('POST', '/api/faucet', { token: ok.body.token, address: me.address })).status).toBe(200)
   })
 
+  it('with emails off, the password is the username and no address is needed', async () => {
+    const { call } = await setup({ EMAIL_LOGINS: '0', SMTP_URL: 'smtp://127.0.0.1:1', MAIL_FROM: 'lab@example.org' })
+    const add = await call('POST', '/api/admin/students', { text: 'PES1UG00CS001\nAsha Rao, asha\npes1ug00cs001\nRavi, ravi@example.org' })
+    expect(add.body.added).toEqual(['pes1ug00cs001', 'asha', 'ravi'])
+    expect(add.body.rejected).toHaveLength(1)
+    const list = (await call('GET', '/api/admin/students')).body
+    expect(list).toMatchObject({ simple: true, mailReady: false })
+    const address = generateKeyPair().address
+    expect((await call('POST', '/api/login', { username: 'asha', password: 'ravi', address })).status).toBe(401)
+    expect((await call('POST', '/api/login', { username: 'PES1UG00CS001', password: 'PES1UG00CS001', address })).body.name).toBe('PES1UG00CS001')
+    expect((await call('POST', '/api/admin/students/email', { usernames: ['ravi'] })).status).toBe(400)
+  })
+
   it('without a login nobody can mine, send or claim coins', async () => {
     const { node, call } = await setup()
-    node.students.add('Asha, asha@example.org\nRavi, ravi@example.org')
+    await node.students.add('Asha, asha@example.org\nRavi, ravi@example.org')
     const [asha, ravi] = await node.students.passwords(['asha', 'ravi'])
     const me = generateKeyPair(), other = generateKeyPair()
     expect((await call('POST', '/api/join', { code: 'ASHA' })).status).toBe(400)
@@ -108,7 +121,7 @@ describe('student accounts', () => {
 
   it('a new password ends old sessions without a second faucet payout; a wallet reset starts fresh', async () => {
     const { node, call } = await setup()
-    node.students.add('Asha, asha@example.org')
+    await node.students.add('Asha, asha@example.org')
     const [first] = await node.students.passwords(['asha'])
     const me = generateKeyPair()
     const t1 = (await call('POST', '/api/login', { ...first, address: me.address })).body.token
@@ -126,7 +139,7 @@ describe('student accounts', () => {
 
   it('locks a login after ten wrong passwords, even when they arrive together', async () => {
     const { node, call } = await setup()
-    node.students.add('Asha, asha@example.org')
+    await node.students.add('Asha, asha@example.org')
     const [real] = await node.students.passwords(['asha'])
     const address = generateKeyPair().address
     const tries = await Promise.all(Array.from({ length: 14 }, () => call('POST', '/api/login', { username: 'asha', password: 'x', address })))

@@ -58,7 +58,7 @@ function SignIn() {
 
   return (
     <Shell>
-      <Tip id="onboard-login">Your username and password are in the email from your instructor.</Tip>
+      <Tip id="onboard-login">Your instructor gives you a username and password.</Tip>
       <form className="card stack" onSubmit={go}>
         <label className="field"><span>Username</span>
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />

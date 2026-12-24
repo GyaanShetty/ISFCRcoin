@@ -70,6 +70,7 @@ export class Peer {
       }
       this.node.adoptGenesisJSON(await this.get('/api/genesis'))
     }
+    else if (this.node.config.followPeer) this.node.adoptGenesisJSON(await this.get('/api/genesis'))
     await this.backfill(info.tip)
   }
 

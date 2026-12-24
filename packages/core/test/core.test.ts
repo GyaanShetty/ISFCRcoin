@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   type Block, ConsensusMode, MAX_TARGET, PARAMS, TxType, UNIT, ValidationError, mineWithShares, signTicket, workForTarget, posLeader, roundOpensAt, sealPosHeader, signAttestation,
-  decodePosProof, encodePosProof, attestedShare, encodeHeader, decodeHeader, drawTicket, sealVrfHeader, ticketValue, concatBytes, issueCert, sealHostBlock, applyBlock, blockFromJSON, blockReward,
+  decodePosProof, encodePosProof, attestedShare, encodeHeader, decodeHeader, drawTicket, sealVrfHeader, ticketValue, concatBytes, issueCert, sealHostBlock, applyBlock, circulatingSupply, blockFromJSON, blockReward,
   blockToJSON, buildBlockTemplate, bytesToHex, computeMerkleRoot, expectedMode, formatISFCR,
   getAccount, headerHash, merkleProof, merkleRoot, parseISFCR, sha256, txFromJSON, txHash, txToJSON,
   utf8ToBytes, verifyMerkleProof, verifyTxSignature,
@@ -168,6 +168,27 @@ describe('governance', () => {
     expect(s.proposals.get(pid)!.passed).toBe(false)
     s = extend(s, [tx(bob, 0, { type: TxType.Vote, proposalId: pid, approve: true })], carol.address).state
     expect(s.proposals.get(pid)!.passed).toBe(true)
+  })
+
+  it('bots cannot vote or propose, and their coins do not count, from the given height on', () => {
+    const carol = seedKey(5)
+    const start = freshState()
+    const run = (from: number) => {
+      start.genesis = { ...start.genesis, nonVoters: [bob.address], nonVotersFrom: from }
+      // alice 10, bot bob 1000, carol the miner 0.2 plus rewards
+      let s = extend(start, [fund(alice.address, 60n * UNIT, 0), fund(bob.address, 1000n * UNIT, 1)], carol.address).state
+      s = extend(s, [tx(alice, 0, { type: TxType.ProposeConsensus, mode: ConsensusMode.PoS, activateAt: s.height + 10 })], carol.address).state
+      return { s, pid: [...s.proposals.keys()][0] }
+    }
+    const { s, pid } = run(0)
+    expect(s.proposals.get(pid)!.passed).toBe(true) // alice alone is most of the class
+    expect(circulatingSupply(s)).toBeLessThan(100n * UNIT)
+    expect(() => extend(s, [tx(bob, 0, { type: TxType.Vote, proposalId: pid, approve: false })], carol.address)).toThrow(/bots cannot vote/)
+    expect(() => extend(s, [tx(bob, 0, { type: TxType.ProposeConsensus, mode: ConsensusMode.PoS, activateAt: 50 })], carol.address)).toThrow(/bots cannot propose/)
+    // Before the rule's height, history keeps the old outcome.
+    const old = run(100)
+    expect(old.s.proposals.get(old.pid)!.passed).toBe(false)
+    expect(() => extend(old.s, [tx(bob, 0, { type: TxType.Vote, proposalId: old.pid, approve: true })], carol.address)).not.toThrow()
   })
 
   it('rejects double votes', () => {

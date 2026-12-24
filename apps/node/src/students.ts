@@ -24,12 +24,14 @@ const newPassword = () => {
 export class Students {
   private sending = false
 
-  constructor(private store: Store, private mailer: Mailer | null, private publicUrl: () => string) {}
+  constructor(private store: Store, private mailer: Mailer | null, private publicUrl: () => string,
+    /** Passwords equal usernames, and no email is needed. */
+    readonly simple = false) {}
 
   get mailReady(): boolean { return !!this.mailer }
 
-  /** One student per line, in any order: name, email, and optionally a username. */
-  add(text: string): { added: string[]; rejected: { line: string; why: string }[] } {
+  /** One student per line, in any order: name, email, and optionally a username. In simple mode the email is optional. */
+  async add(text: string): Promise<{ added: string[]; rejected: { line: string; why: string }[] }> {
     const added: string[] = []
     const rejected: { line: string; why: string }[] = []
     for (const raw of text.split(/\r?\n/).slice(0, 1000)) {
@@ -38,18 +40,20 @@ export class Students {
       const reject = (why: string) => rejected.push({ line: line.slice(0, 80), why })
       const parts = line.split(/[,;\t]/).map((p) => p.trim()).filter(Boolean)
       const at = parts.findIndex((p) => p.includes('@'))
-      const email = parts[at]?.toLowerCase()
-      if (!email || email.length > 254 || !EMAIL.test(email)) { reject('no valid email address'); continue }
+      const email = parts[at]?.toLowerCase() ?? null
+      if (!email && !this.simple) { reject('no valid email address'); continue }
+      if (email && (email.length > 254 || !EMAIL.test(email))) { reject('no valid email address'); continue }
       const [name, username] = parts.filter((_, i) => i !== at)
-      const wanted = (username ?? email.split('@')[0]).toLowerCase().replace(/[^a-z0-9_.-]/g, '')
+      const wanted = (username ?? email?.split('@')[0] ?? name ?? '').toLowerCase().replace(/[^a-z0-9_.-]/g, '')
       if (!USERNAME.test(wanted)) { reject('the username needs 2 to 32 letters or digits'); continue }
-      if (this.store.studentByEmail(email)) { reject('already on the list'); continue }
+      if (email && this.store.studentByEmail(email)) { reject('already on the list'); continue }
       let user = wanted
       if (this.store.student(user)) {
-        if (username) { reject(`the username ${user} is taken`); continue }
+        if (username || !email) { reject(`the username ${user} is taken`); continue }
         for (let n = 2; this.store.student(user); n++) user = `${wanted.slice(0, 28)}${n}`
       }
       this.store.addStudent(user, (name ?? user).slice(0, 40), email)
+      if (this.simple) await this.issue(this.store.student(user)!)
       added.push(user)
     }
     return { added, rejected }
@@ -62,7 +66,7 @@ export class Students {
   }
 
   private async issue(s: StudentRow): Promise<string> {
-    const password = newPassword()
+    const password = this.simple ? s.username : newPassword()
     const salt = randomBytes(16)
     this.store.setPassword(s.username, salt.toString('hex'), (await kdf(password, salt, 32)).toString('hex'))
     return password
@@ -80,9 +84,9 @@ export class Students {
 
   /** Emails a new password to each student, one at a time. Runs in the background; progress shows in list(). */
   startSending(usernames: string[]): number {
-    if (!this.mailer) throw new ValidationError('email is not set up on this node: fill in SMTP_URL and MAIL_FROM')
+    if (!this.mailer) throw new ValidationError('email is off or not set up on this node: fill in SMTP_URL and MAIL_FROM')
     if (this.sending) throw new ValidationError('still sending the last batch')
-    const rows = usernames.map((u) => this.store.student(u)).filter((s): s is StudentRow => !!s)
+    const rows = usernames.map((u) => this.store.student(u)).filter((s): s is StudentRow => !!s?.email)
     this.sending = true
     this.sendAll(rows).catch((e) => console.error('sending logins stopped:', (e as Error).message)).finally(() => { this.sending = false })
     return rows.length
@@ -95,7 +99,7 @@ export class Students {
       try {
         const password = await this.issue(s)
         await this.mailer!({
-          to: s.email,
+          to: s.email!,
           subject: 'Your ISFCRcoin login',
           text: `Hi ${s.name},\n\nThis is your login for the ISFCRcoin blockchain lab.\n\nOpen:      ${this.publicUrl()}\nUsername:  ${s.username}\nPassword:  ${password}\n\nIt is yours alone. Anyone who has it can join as you.\nUse one device for the whole lab: your wallet stays in that browser.\n`,
         })
@@ -112,6 +116,8 @@ export class Students {
   async login(rawUser: string, password: string, address: Address): Promise<{ token: string; name: string; username: string }> {
     const s = this.store.student(rawUser.trim().toLowerCase())
     // Hash even for unknown usernames, so timing doesn't reveal who is on the list.
+    // Usernames ignore capitals, so a password that equals one does too.
+    if (this.simple) password = password.trim().toLowerCase()
     const got = await kdf(password.slice(0, 200), s?.salt ? Buffer.from(s.salt, 'hex') : DUMMY_SALT, 32)
     if (!s?.hash || !timingSafeEqual(got, Buffer.from(s.hash, 'hex'))) throw new LoginError('wrong username or password', 401)
     if (s.address && s.address !== address) throw new LoginError('your wallet is on another device', 409)

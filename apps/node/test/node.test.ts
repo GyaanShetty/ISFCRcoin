@@ -16,7 +16,7 @@ afterEach(async () => {
 })
 
 async function setup(env: Record<string, string> = {}) {
-  const { config } = loadConfig({ DB_PATH: ':memory:', TXGEN: '0', INITIAL_WORK: '16', OPEN_JOIN: '1', ...env })
+  const { config } = loadConfig({ DB_PATH: ':memory:', TXGEN: '0', BOT_HASHRATE: '0', INITIAL_WORK: '16', OPEN_JOIN: '1', ...env })
   const node = new IsfcrNode(config)
   node.start()
   const app = await buildApi(node)
@@ -383,7 +383,7 @@ describe('lottery after a restart', () => {
 describe('restarts', () => {
   it('keeps pending txs across a restart, and re-sends a faucet payout that was lost', async () => {
     const dir = await import('node:fs').then((fs) => fs.mkdtempSync('/tmp/isfcr-test-'))
-    const env = { DB_PATH: `${dir}/node.sqlite`, TXGEN: '0', INITIAL_WORK: '16', OPEN_JOIN: '1' }
+    const env = { DB_PATH: `${dir}/node.sqlite`, TXGEN: '0', BOT_HASHRATE: '0', INITIAL_WORK: '16', OPEN_JOIN: '1' }
     const me = generateKeyPair()
     let node = new IsfcrNode(loadConfig(env).config)
     node.start()
@@ -414,7 +414,7 @@ describe('hard-fork demo', () => {
 
     // Node B: follows A, but ignores consensus switches. File-backed so it can be restarted.
     const dir = (await import('node:fs')).mkdtempSync('/tmp/isfcr-fork-')
-    const envB = { DB_PATH: `${dir}/b.sqlite`, TXGEN: '0', INITIAL_WORK: '16', OPEN_JOIN: '1', FOLLOW_PEER: '1', OLD_RULES: '1' }
+    const envB = { DB_PATH: `${dir}/b.sqlite`, TXGEN: '0', BOT_HASHRATE: '0', INITIAL_WORK: '16', OPEN_JOIN: '1', FOLLOW_PEER: '1', OLD_RULES: '1' }
     let B = new IsfcrNode(loadConfig(envB).config)
     B.start()
     let appB = await buildApi(B)

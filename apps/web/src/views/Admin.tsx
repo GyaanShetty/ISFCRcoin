@@ -9,7 +9,10 @@ const KEY = 'isfcr.admin.v1'
 const read = () => { try { return localStorage.getItem(KEY) ?? '' } catch { return '' } }
 const write = (t: string) => { try { localStorage.setItem(KEY, t) } catch { /* private mode */ } }
 
-interface Status { txgen: boolean; openJoin: boolean; login: string; dishonest: boolean; joinCodes: number; sessions: number }
+interface Status { bots: { on: boolean; count: number; hashrate: number; mining: boolean }; openJoin: boolean; login: string; dishonest: boolean; joinCodes: number; sessions: number }
+
+/** Hashes per second for all bots together. One student laptop does roughly 200,000. */
+const BOT_SPEEDS: [string, number][] = [['None', 0], ['Slow', 50_000], ['Normal', 150_000], ['Fast', 500_000]]
 
 /** Instructor page: sign in with the admin token, then run the session from here. */
 export function Admin() {
@@ -105,12 +108,23 @@ function Session({ token, status, refresh }: { token: string; status: Status; re
     <section className="card stack">
       <h3>Session</h3>
       <div className="row between">
-        <span>Background transactions</span>
-        <button className={status.txgen ? 'white' : ''} onClick={() => run('txgen', { on: !status.txgen }, status.txgen ? 'Generator off.' : 'Generator on.')}>
-          {status.txgen ? 'On' : 'Off'}
+        <span>Bots</span>
+        <button className={status.bots.on ? 'white' : ''} aria-pressed={status.bots.on} onClick={() => run('bots', { on: !status.bots.on }, status.bots.on ? 'Bots stopped.' : 'Bots are running the network.')}>
+          {status.bots.on ? 'On' : 'Off'}
         </button>
       </div>
-      <p className="hint" style={{ margin: 0 }}>Bot wallets keep the mempool full so fee priority is visible. They also stake and enter the lottery, so slotted modes never stall.</p>
+      <p className="hint" style={{ margin: 0 }}>{status.bots.count} bots mine blocks and send transactions, so the network runs before anyone joins. They never vote, and their coins don't count in votes.</p>
+      {status.bots.on && (
+        <div className="row between">
+          <span>Bot mining speed</span>
+          <div className="pills" role="group" aria-label="Bot mining speed">
+            {BOT_SPEEDS.map(([name, rate]) => (
+              <button key={name} className={status.bots.hashrate === rate ? 'on' : ''} aria-pressed={status.bots.hashrate === rate}
+                onClick={() => run('bots', { hashrate: rate }, rate ? `Bots now mine at ${rate / 1000} kH/s in total. Difficulty adjusts over the next few blocks.` : 'Bots stopped mining, but still send transactions.')}>{name}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="row between">
         <span>Dishonest miners</span>
         <button className={status.dishonest ? 'white' : ''} aria-pressed={status.dishonest} onClick={() => run('dishonest', { on: !status.dishonest }, status.dishonest ? 'Cheating is off.' : 'Students now have a Dishonest miner card on the Mine tab.')}>

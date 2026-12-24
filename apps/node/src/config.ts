@@ -13,6 +13,8 @@ export interface NodeConfig {
   openJoin: boolean
   /** How students get in: their own username and password, a join code, or any name. */
   login: 'accounts' | 'codes' | 'open'
+  /** Off: no emails, and each password is the same as the username. On: random passwords, sent by email. */
+  emailLogins: boolean
   smtpUrl?: string
   mailFrom?: string
   /** Address students open, as printed in the login email. */
@@ -25,7 +27,8 @@ export interface NodeConfig {
   followPeer: boolean
   /** Fork demo: ignore governance-scheduled consensus switches. */
   oldRules: boolean
-  txgen: { enabled: boolean; bots: number; intervalMs: number }
+  /** Bot wallets: they send transactions, stake, and mine at `hashrate` hashes per second in total. */
+  txgen: { enabled: boolean; bots: number; intervalMs: number; hashrate: number }
   /** Per-IP limits per minute (0 = off). */
   rateJoinPerMin: number
   rateWritePerMin: number
@@ -55,6 +58,7 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
     if (env.ADMIN_TOKEN!.length < 12) throw new Error('ADMIN_TOKEN must be at least 12 characters')
   }
   if ((env.OPEN_JOIN ?? '0') === '1') warnings.push('OPEN_JOIN=1: anyone can mint unlimited faucet wallets. Use instructor-issued join codes for a real session')
+  if (env.OPEN_JOIN !== '1' && env.JOIN_CODES !== '1' && env.EMAIL_LOGINS !== '1') warnings.push('passwords are the same as usernames, so anyone can guess them. Set EMAIL_LOGINS=1 for real passwords')
   return {
     warnings,
     config: {
@@ -67,6 +71,7 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
       adminToken,
       openJoin: (env.OPEN_JOIN ?? '0') === '1',
       login: env.OPEN_JOIN === '1' ? 'open' : env.JOIN_CODES === '1' ? 'codes' : 'accounts',
+      emailLogins: env.EMAIL_LOGINS === '1',
       smtpUrl: env.SMTP_URL || undefined,
       mailFrom: env.MAIL_FROM || undefined,
       publicUrl: env.PUBLIC_URL?.replace(/\/$/, '') || undefined,
@@ -78,6 +83,8 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
         enabled: (env.TXGEN ?? '1') === '1',
         bots: Number(env.TXGEN_BOTS ?? 8),
         intervalMs: Number(env.TXGEN_INTERVAL_MS ?? 600),
+        // A node with peers shares its bots' keys with them, so only the main node mines by default.
+        hashrate: Number(env.BOT_HASHRATE ?? (env.PEERS ? 0 : 150_000)),
       },
       // Defaults to the built web app in this repo, independent of the working directory.
       rateJoinPerMin: Number(env.RATE_JOIN_PER_MIN ?? 120),
