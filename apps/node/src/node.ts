@@ -13,8 +13,11 @@ import { RoundService } from './rounds'
 import { Activity } from './activity'
 import { type AddResult, type ChainNode, ChainStore, type TipChange } from './chain'
 import type { NodeConfig } from './config'
+import { type FalseBlock, summarize, whyFalse } from './falseblocks'
+import { makeMailer } from './mailer'
 import { Mempool } from './mempool'
 import { Store, genesisFromJSON } from './store'
+import { Students } from './students'
 import { TxGenerator } from './txgen'
 
 const FAUCET_ALLOCATION = 200_000n * UNIT
@@ -43,12 +46,16 @@ export class IsfcrNode extends EventEmitter {
   readonly lottery: LotteryService
   readonly rounds: RoundService
   readonly activity = new Activity(this)
+  readonly students: Students
+  /** Blocks this node refused, newest first, so the class can see what was tried. */
+  readonly falseBlocks: FalseBlock[] = []
   private seenShares = new Set<string>()
   private replaying = false
 
   constructor(readonly config: NodeConfig) {
     super()
     this.store = new Store(config.dbPath)
+    this.students = new Students(this.store, makeMailer(config.smtpUrl, config.mailFrom), () => config.publicUrl ?? `http://localhost:${config.port}`)
     this.mempool = new Mempool(new Set([config.faucet.address]))
     this.txgen = new TxGenerator(this, config.txgen.bots, config.txgen.intervalMs)
     const bots = () => (this.txgen.running ? this.txgen.bots() : [])
@@ -119,6 +126,7 @@ export class IsfcrNode extends EventEmitter {
     this.chain.on('block', (n: ChainNode) => {
       if (!this.replaying) this.store.saveBlock(n.hash, n.state.height, JSON.stringify(blockToJSON(n.block)))
       if (!this.replaying) this.pos.onBlock(n)
+      if (!this.replaying && !this.chain.isMain(n.hash)) this.activity.onSideBlock(n)
       this.emit('block', n)
     })
     this.chain.on('tip', (change: TipChange) => this.onTip(change))
@@ -146,7 +154,7 @@ export class IsfcrNode extends EventEmitter {
       this.pos.onTip(tip)
       this.lottery.onTip(tip)
       this.rounds.onTip(tip)
-      this.activity.onTip(tip)
+      this.activity.onTip(tip, removed.length)
       this.emit('tip', { tip, reorgDepth: removed.length })
     }
   }
@@ -164,12 +172,36 @@ export class IsfcrNode extends EventEmitter {
     return this.chain.addBlock(block, Date.now())
   }
 
+  /** Instructor switch: lets students upload false blocks and build their own chain from the app. */
+  get dishonest(): boolean { return this.store.getMeta('dishonest') === '1' }
+  setDishonest(on: boolean): void {
+    this.store.setMeta('dishonest', on ? '1' : '0')
+    this.emit('settings')
+  }
+
+  /** Remembers a refused block with the reasons. Old or unplaceable ones aren't worth showing. */
+  recordFalse(block: Block, error: string): FalseBlock | null {
+    const parent = this.chain.get(bytesToHex(block.header.prevHash))
+    if (!parent || block.header.height !== parent.state.height + 1 || this.chain.height - parent.state.height > 40) return null
+    const g = this.chain.genesis
+    const names: Record<string, string> = { ...this.store.names(), [g.faucetAddress]: 'the faucet', [g.instructorAddress]: 'the instructor' }
+    const name = (a: Address) => names[a] ?? `${a.slice(0, 12)}…`
+    const f = summarize(block, whyFalse(block, parent.state, error, name))
+    if (this.falseBlocks.some((b) => b.hash === f.hash)) return f
+    this.falseBlocks.unshift(f)
+    if (this.falseBlocks.length > 60) this.falseBlocks.length = 60
+    this.activity.log({ at: Date.now(), kind: 'false', height: f.height, who: f.proposer, mode: f.mode, text: `${name(f.proposer)} uploaded a false block ${f.height}. Refused.` })
+    return f
+  }
+
   /** Unsealed block on the current tip; `txIds` restricts selection to the miner's own picks. */
-  template(proposer: Address, txIds?: string[], now = Date.now()): { block: Block; reward: bigint; fees: bigint } {
-    const state = this.chain.tip.state
+  template(proposer: Address, txIds?: string[], now = Date.now(), parentHash?: string): { block: Block; reward: bigint; fees: bigint } {
+    const parent = parentHash ? this.chain.get(parentHash) : this.chain.tip
+    if (!parent) throw new ValidationError('unknown parent block')
+    const state = parent.state
     const txs = this.mempool.select(state, undefined, txIds ? new Set(txIds) : undefined)
     const block = buildBlockTemplate(state, proposer, txs, now, { ignoreGovernance: this.config.oldRules })
-    if (block.header.mode === Mode.PoS) block.header.proof = this.pos.templateProof(this.chain.tip.hash)
+    if (block.header.mode === Mode.PoS) block.header.proof = this.pos.templateProof(parent.hash)
     if (block.header.mode === Mode.DynamicPoW) {
       const t = this.difficulty.ticket(state.genesis.chainId, block.header.height, proposer, this.config.instructor)
       block.header.target = t.target
@@ -248,6 +280,7 @@ export class IsfcrNode extends EventEmitter {
 
   /** Exchanges a join code for a session token. With openJoin, any name works as a code. */
   join(rawCode: string, name?: string): string {
+    if (this.config.login === 'accounts') throw new ValidationError('sign in with the username and password from your email')
     const code = rawCode.trim().toUpperCase()
     if (!code) throw new ValidationError('join code required')
     if (code.length > 32) throw new ValidationError('join code too long')
@@ -266,7 +299,11 @@ export class IsfcrNode extends EventEmitter {
   }
 
   claimFaucet(token: string, address: Address): string {
-    if (!this.store.tokenExists(token)) throw new ValidationError('not joined: invalid session token')
+    if (this.config.login === 'accounts') {
+      const s = this.students.byToken(token)
+      if (!s) throw new ValidationError('not joined: invalid session token')
+      if (s.address !== address) throw new ValidationError('this login belongs to another wallet')
+    } else if (!this.store.tokenExists(token)) throw new ValidationError('not joined: invalid session token')
     const prior = this.store.getFaucetClaim(token)
     if (prior) {
       // A payout lost before it was mined (e.g. pending during a crash) may be re-sent, once per loss.
@@ -330,6 +367,7 @@ export class IsfcrNode extends EventEmitter {
     this.rounds.clear()
     this.activity.clear()
     this.seenShares.clear()
+    this.falseBlocks.length = 0
     this.initChain(g)
     this.emit('reset', g)
     return g

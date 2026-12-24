@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createRequire } from 'node:module'
@@ -11,6 +12,18 @@ export interface StoredBlock {
   hash: string
   height: number
   json: string
+}
+
+export interface StudentRow {
+  username: string
+  name: string
+  email: string
+  salt: string | null
+  hash: string | null
+  token: string | null
+  address: string | null
+  emailed_at: number | null
+  mail_error: string | null
 }
 
 /** SQLite persistence: the current session's blocks, join codes, faucet claims, archived sessions. */
@@ -33,6 +46,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT, chain_id TEXT NOT NULL, ended_at INTEGER NOT NULL,
         height INTEGER NOT NULL, leaderboard TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS students (
+        username TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, salt TEXT, hash TEXT,
+        token TEXT UNIQUE, address TEXT UNIQUE, emailed_at INTEGER, mail_error TEXT, created_at INTEGER NOT NULL);
     `)
     try {
       this.db.exec('ALTER TABLE join_codes ADD COLUMN name TEXT')
@@ -50,7 +66,56 @@ export class Store {
     const rows = this.db.prepare(
       'SELECT f.address AS address, COALESCE(j.name, j.code) AS name FROM faucet_claims f JOIN join_codes j ON j.token = f.token',
     ).all() as { address: string; name: string }[]
-    return Object.fromEntries(rows.map((r) => [r.address, r.name]))
+    const students = this.db.prepare('SELECT address, name FROM students WHERE address IS NOT NULL').all() as { address: string; name: string }[]
+    return Object.fromEntries([...rows, ...students].map((r) => [r.address, r.name]))
+  }
+
+  // ---- student accounts ----
+
+  private one(where: string, v: string): StudentRow | undefined {
+    return this.db.prepare(`SELECT * FROM students WHERE ${where} = ?`).get(v) as unknown as StudentRow | undefined
+  }
+  student(username: string) { return this.one('username', username) }
+  studentByEmail(email: string) { return this.one('email', email) }
+  studentByToken(token: string) { return this.one('token', token) }
+  studentByAddress(address: string) { return this.one('address', address) }
+
+  listStudents(): StudentRow[] {
+    return this.db.prepare('SELECT * FROM students ORDER BY created_at, username').all() as unknown as StudentRow[]
+  }
+
+  addStudent(username: string, name: string, email: string): void {
+    this.db.prepare('INSERT INTO students (username, name, email, created_at) VALUES (?, ?, ?, ?)').run(username, name, email, Date.now())
+  }
+
+  /** A new password also ends sessions opened with the old one. The faucet claim moves to the next session. */
+  setPassword(username: string, salt: string, hash: string): void {
+    this.db.prepare('UPDATE students SET salt = ?, hash = ? WHERE username = ?').run(salt, hash, username)
+    const s = this.student(username)
+    if (!s?.token) return
+    const token = randomBytes(16).toString('hex')
+    this.db.prepare('UPDATE faucet_claims SET token = ? WHERE token = ?').run(token, s.token)
+    this.setStudentToken(username, token)
+  }
+
+  setStudentToken(username: string, token: string): void {
+    this.db.prepare('UPDATE students SET token = ? WHERE username = ?').run(token, username)
+  }
+
+  bindStudent(username: string, address: string): void {
+    this.db.prepare('UPDATE students SET address = ? WHERE username = ?').run(address, username)
+  }
+
+  unbindStudent(username: string): void {
+    this.db.prepare('UPDATE students SET address = NULL, token = NULL WHERE username = ?').run(username)
+  }
+
+  setMailResult(username: string, at: number | null, error: string | null): void {
+    this.db.prepare('UPDATE students SET emailed_at = COALESCE(?, emailed_at), mail_error = ? WHERE username = ?').run(at, error, username)
+  }
+
+  removeStudent(username: string): void {
+    this.db.prepare('DELETE FROM students WHERE username = ?').run(username)
   }
 
   getMeta(key: string): string | undefined {

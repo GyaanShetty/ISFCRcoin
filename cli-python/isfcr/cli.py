@@ -14,6 +14,7 @@ are kept in .isfcr.json in the current folder.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import pathlib
 import random
@@ -34,7 +35,7 @@ class Node:
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(self.url + path, data=data, method=method, headers={"content-type": "application/json"})
+        req = urllib.request.Request(self.url + path, data=data, method=method, headers={"content-type": "application/json", "x-session": load_state().get("token") or ""})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 return json.loads(r.read())
@@ -82,7 +83,12 @@ def parse_coins(s: str) -> int:
 def cmd_join(node: Node, args) -> None:
     state = load_state()
     key = p.Key(bytes.fromhex(state["seed"])) if "seed" in state else p.Key.generate()
-    token = node.post("/api/join", {"code": args.code or args.name, "name": args.name})["token"]
+    if args.login:
+        # NAME is the username from the email. The password is asked for, so it stays out of shell history.
+        r = node.post("/api/login", {"username": args.name, "password": getpass.getpass("password: "), "address": key.address})
+        token, args.name = r["token"], r["name"]
+    else:
+        token = node.post("/api/join", {"code": args.code or args.name, "name": args.name})["token"]
     state.update(seed=key.seed.hex(), token=token, name=args.name, url=node.url)
     save_state(state)
     print(f"you are {args.name}: {key.address}")
@@ -185,6 +191,7 @@ def main(argv: list[str] | None = None) -> None:
     j = sub.add_parser("join", help="create a key, join, and claim the faucet")
     j.add_argument("name")
     j.add_argument("--code", help="join code from the instructor (if open join is off)")
+    j.add_argument("--login", action="store_true", help="sign in with the username (NAME) and password from your email")
     sub.add_parser("balance", help="show your balance")
     s = sub.add_parser("send", help="send coins")
     s.add_argument("to")

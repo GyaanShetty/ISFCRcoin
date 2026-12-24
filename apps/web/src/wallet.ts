@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import { type KeyPair, bytesToHex, generateKeyPair, hexToBytes, keyPairFromPrivate } from '@isfcr/core'
+import { setSession } from './api'
 
 // Keys live only in this browser. Storage can be unavailable (private mode), so
 // every access is guarded and the wallet still works for the tab's lifetime.
 const KEY = 'isfcr.wallet.v1'
 const TOKEN = 'isfcr.token.v1'
+const USER = 'isfcr.user.v1'
 const NAME = 'isfcr.name.v1'
 
 function read(k: string): string | null {
@@ -41,6 +43,7 @@ function load(): WalletState {
 }
 
 let state = load()
+setSession(state.token)
 const listeners = new Set<() => void>()
 const set = (patch: Partial<WalletState>) => {
   state = { ...state, ...patch }
@@ -48,6 +51,25 @@ const set = (patch: Partial<WalletState>) => {
 }
 
 export const wallet = {
+  /**
+   * The wallet for this username. Each student who signs in on a shared computer keeps a separate
+   * key, so signing in never picks up the previous person's wallet.
+   */
+  forUser(username: string): KeyPair {
+    const user = username.trim().toLowerCase()
+    const last = read(USER)
+    if (state.key && (last === null || last === user)) return state.key
+    const saved = read(`${KEY}.${user}`)
+    return saved ? keyPairFromPrivate(hexToBytes(saved)) : generateKeyPair()
+  },
+  /** Call once the node has accepted the login. */
+  adopt(username: string, key: KeyPair) {
+    const hex = bytesToHex(key.privateKey)
+    write(`${KEY}.${username}`, hex)
+    write(KEY, hex)
+    write(USER, username)
+    set({ key })
+  },
   create(): KeyPair {
     const key = generateKeyPair()
     write(KEY, bytesToHex(key.privateKey))
@@ -73,6 +95,7 @@ export const wallet = {
   },
   setToken(token: string | null) {
     write(TOKEN, token)
+    setSession(token)
     set({ token })
   },
 }

@@ -10,6 +10,7 @@ import { Admin } from './views/Admin'
 import { Ranks } from './views/Ranks'
 import { Wallet } from './views/Wallet'
 import './miner' // start following the chain so the miner is ready on any tab
+import './session' // signs out browsers whose login stopped working
 import './watcher'
 import { Toasts } from './components/Toasts'
 import { Celebrate } from './components/Celebrate'
@@ -51,7 +52,7 @@ const route = () => {
 export function App() {
   const [{ tab, sub }, setRoute] = useState(route())
   const live = useLive()
-  const { key, name } = useWallet()
+  const { key, name, token } = useWallet()
   useEffect(() => {
     const on = () => { setRoute(route()); notify.closeAccount(); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', on)
@@ -70,7 +71,7 @@ export function App() {
 
   if (tab === 'projector') return <Projector />
   if (tab === 'admin') return <Admin />
-  if (!key || !name) return <div className="app onboarding"><Onboarding /></div>
+  if (!key || !name || (live.info?.login === 'accounts' && !token)) return <div className="app onboarding"><Onboarding /></div>
   const info = live.info
 
   return (

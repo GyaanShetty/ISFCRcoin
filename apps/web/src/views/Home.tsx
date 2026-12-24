@@ -7,6 +7,7 @@ import { VoteCard } from '../components/Governance'
 import { LotteryPanel } from '../components/LotteryPanel'
 import { Tip } from '../components/Tip'
 import { Checklist } from '../components/Checklist'
+import { DishonestPanel } from '../components/DishonestPanel'
 import { GamePanel } from '../components/GamePanel'
 import { ChainStrip } from '../components/ChainStrip'
 import { useCountUp } from '../components/CountUp'
@@ -98,7 +99,7 @@ export function Home() {
         <Tip id="home-mine">Tap this to start. Your phone guesses numbers until one is lucky enough to win the next block and its coins.</Tip>
       )}
       <button className={`mine-btn ${m.mining ? 'on' : ''}`} disabled={!m.template || !powMode} onClick={miner.toggle}>
-        {m.mining ? <><span className="pulse" /> Mining… tap to stop</> : 'Start mining'}
+        {m.mining ? <><span className="pulse" /> {m.own ? 'Mining your own chain' : 'Mining'}, tap to stop</> : 'Start mining'}
       </button>
 
       {m.mining && (
@@ -140,6 +141,7 @@ export function Home() {
 
         </>
       )}
+      <DishonestPanel />
 
       </div>
       {/* On laptops this column sits beside the main one; on phones it follows below. */}

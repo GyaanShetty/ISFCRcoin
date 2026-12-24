@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { ConsensusMode } from '@isfcr/core'
-import { api } from './api'
+import { ApiError, api } from './api'
 import { getLive, subscribeLive } from './live'
 import type { MinerOut } from './miner.worker'
 import { getWallet, subscribeWallet } from './wallet'
 import './lottery' // follows the chain so lottery tickets are entered on any tab
 import './validator'
 import './round'
+import { notify } from './notify'
 import { progress } from './progress'
 
 /**
@@ -31,11 +32,13 @@ interface MinerState {
   error: string
   /** Dynamic PoW: hashrate the host credits us with, from accepted shares. */
   creditedRate: number
+  /** Set while building a competing chain: where it left the main one, its newest block, its length. */
+  own: { from: number; tip: string; length: number } | null
 }
 
 let state: MinerState = {
   mining: false, rate: 0, tries: 0, nonce: '', hash: '', found: [], template: null,
-  picking: 'auto', picked: new Set(), hidden: typeof document !== 'undefined' && document.hidden, error: '', creditedRate: 0,
+  picking: 'auto', picked: new Set(), hidden: typeof document !== 'undefined' && document.hidden, error: '', creditedRate: 0, own: null,
 }
 const listeners = new Set<() => void>()
 const set = (p: Partial<MinerState>) => {
@@ -90,12 +93,25 @@ async function onWorker(m: MinerOut) {
   if (!t) return
   const block = { ...t.block, header: { ...t.block.header, nonce: m.nonce } }
   let status: string
+  let sent: { hash: string; main?: boolean } | null = null
   try {
-    status = (await api.submitBlock(block)).status
+    const r = await api.submitBlock(block)
+    status = r.status
+    if (status === 'added') {
+      sent = r
+      if (r.main === false) status = state.own ? 'on your chain' : 'came second'
+    }
   } catch (e) {
     status = (e as Error).message
   }
   set({ found: [{ height: block.header.height, status, at: Date.now() }, ...state.found].slice(0, 20) })
+  if (state.own && sent && block.header.prevHash === state.own.tip) {
+    if (sent.main) {
+      notify.toast({ title: 'Your chain took over', body: `It became the heavier one, so everyone switched to it. ${(getLive().info?.height ?? 0) - state.own.from} blocks of history are now yours.`, tone: 'win' })
+      set({ own: null })
+    } else set({ own: { ...state.own, tip: sent.hash, length: state.own.length + 1 } })
+    return refreshTemplate()
+  }
   // If the tip didn't move (our block lost a race), keep grinding the same template.
   const current = state.template
   if (state.mining && current && current.block.header.prevHash === block.header.prevHash) post(current.block)
@@ -104,8 +120,12 @@ async function onWorker(m: MinerOut) {
 async function refreshTemplate() {
   const key = getWallet().key
   if (!key) return
+  const own = state.own
+  // A competing chain ignores the main tip: keep grinding the block we are already on.
+  if (own && state.mining && state.template?.block.header.prevHash === own.tip) return
   try {
-    const t = await api.template(key.address, state.picking === 'manual' ? [...state.picked] : undefined)
+    const t = await api.template(key.address, state.picking === 'manual' ? [...state.picked] : undefined, own?.tip)
+    if (state.own?.tip !== own?.tip) return // superseded while loading
     set({ template: t, error: '' })
     const pow = t.block.header.mode === ConsensusMode.GlobalPoW || t.block.header.mode === ConsensusMode.DynamicPoW
     // The class switched to a mode without hashing: stop instead of grinding a useless nonce.
@@ -113,6 +133,11 @@ async function refreshTemplate() {
     else if (state.mining) post(t.block)
   } catch (e) {
     set({ error: (e as Error).message })
+    // The instructor switched it off, or a new session started: go back to the class chain.
+    if (own && state.own === own && e instanceof ApiError && e.status === 400) {
+      set({ own: null })
+      refreshTemplate()
+    }
   }
 }
 
@@ -170,6 +195,21 @@ export const miner = {
   },
   toggle() {
     state.mining ? miner.stop() : miner.start()
+  },
+  /** Go back `back` blocks and mine a different history from there. */
+  async startOwn(back = 2) {
+    try {
+      const base = (await api.chain(back + 1))[0]
+      set({ own: { from: base.height, tip: base.hash, length: 0 } })
+      await refreshTemplate()
+      if (state.own && !state.mining) miner.start()
+    } catch (e) {
+      set({ error: (e as Error).message, own: null })
+    }
+  },
+  leaveOwn() {
+    set({ own: null })
+    refreshTemplate()
   },
   setPicking(picking: Picking) {
     set({ picking })

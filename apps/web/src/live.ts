@@ -9,6 +9,8 @@ interface LiveState {
   connected: boolean
   info: Info | null
   tipVersion: number
+  /** Bumps on every block, including ones that land on a side branch. */
+  treeVersion: number
   mempoolVersion: number
   lastBlock: { height: number; proposer: string; hash: string } | null
   reorgDepth: number
@@ -19,7 +21,7 @@ interface LiveState {
   events: { at: number; kind: string; height: number; text: string; who?: string; mode?: number }[]
 }
 
-let state: LiveState = { connected: false, info: null, tipVersion: 0, mempoolVersion: 0, lastBlock: null, reorgDepth: 0, lastSlash: null, lastBlockJson: null, events: [] }
+let state: LiveState = { connected: false, info: null, tipVersion: 0, treeVersion: 0, mempoolVersion: 0, lastBlock: null, reorgDepth: 0, lastSlash: null, lastBlockJson: null, events: [] }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<LiveState>) => {
   state = { ...state, ...patch }
@@ -52,13 +54,17 @@ function connect() {
         set({ info: msg.info, tipVersion: state.tipVersion + 1, mempoolVersion: state.mempoolVersion + 1, reorgDepth: msg.reorgDepth })
         break
       case 'block':
+        set({ treeVersion: state.treeVersion + 1 })
         if (msg.main) set({ lastBlock: { height: msg.block.header.height, proposer: msg.block.header.proposer, hash: msg.block.hash }, lastBlockJson: msg.block })
         break
       case 'tx':
         bumpMempool()
         break
+      case 'info':
+        set({ info: msg.info })
+        break
       case 'event':
-        set({ events: [msg.event, ...state.events].slice(0, 40) })
+        set({ ...(msg.event.kind === 'false' ? { treeVersion: state.treeVersion + 1 } : {}), events: [msg.event, ...state.events].slice(0, 40) })
         break
       case 'slash':
         set({ lastSlash: { height: msg.height, proposer: msg.proposer, at: Date.now() } })

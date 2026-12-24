@@ -1,11 +1,17 @@
 import { type SignedTx, txToJSON } from '@isfcr/core'
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, readonly status = 0, readonly body: Record<string, any> = {}) { super(message) }
+}
+
+let session = ''
+/** Sent with every request to our own node; never to a second node's address. */
+export const setSession = (token: string | null) => { session = token ?? '' }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } })
+  const res = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(session && path.startsWith('/') ? { 'x-session': session } : {}), ...init?.headers } })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`)
+  if (!res.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body)
   return body as T
 }
 
@@ -30,6 +36,9 @@ export interface Info {
   implementedModes: number[]
   oldRules: boolean
   openJoin: boolean
+  login: 'accounts' | 'codes' | 'open'
+  /** The instructor lets students try cheating. */
+  dishonest: boolean
   clients: number
   params: { targetBlockMs: number; maxTxsPerBlock: number; minFee: string; halvingInterval: number; shareTarget: string; shareWork: number }
 }
@@ -44,6 +53,12 @@ export interface BlockSummary {
   txCount: number
   coinbase: string
 }
+
+/** Any block the node knows, side branches included. */
+export interface TreeBlock extends BlockSummary { main: boolean; work: string }
+
+/** A block the node refused, with the reasons in plain words. */
+export interface FalseBlock extends BlockSummary { reasons: string[] }
 
 export interface AccountView {
   address: string
@@ -150,18 +165,25 @@ export interface MempoolEntry {
 export const api = {
   info: () => request<Info>('/api/info'),
   chain: (limit = 30) => request<BlockSummary[]>(`/api/chain?limit=${limit}`),
-  block: (id: string | number) => request<any>(`/api/block/${id}`),
+  genesis: () => request<{ faucetAddress: string; instructorAddress: string }>('/api/genesis'),
+  /** `base` reads from another node (hard-fork demo). */
+  tree: (since: number, base = '') => request<TreeBlock[]>(`${base}/api/tree?since=${since}`),
+  falseBlocks: () => request<FalseBlock[]>('/api/falseblocks'),
+  block: (id: string | number, base = '') => request<any>(`${base}/api/block/${id}`),
   account: (addr: string) => request<AccountView>(`/api/state/${addr}`),
   mempool: (limit = 200) => request<{ size: number; txs: MempoolEntry[] }>(`/api/mempool?limit=${limit}`),
   history: (addr: string) => request<HistoryItem[]>(`/api/history/${addr}`),
   events: () => request<ClassEvent[]>('/api/events'),
   leaderboard: () => request<{ address: string; blocks: number; rewards: string }[]>('/api/leaderboard'),
-  template: (proposer: string, txIds?: string[]) =>
+  /** `parent` builds on that block instead of the newest one (a competing chain). */
+  template: (proposer: string, txIds?: string[], parent?: string) =>
     request<{ block: any; reward: string; fees: string }>(
-      `/api/template?proposer=${proposer}${txIds ? `&txs=${txIds.join(',')}` : ''}`),
+      `/api/template?proposer=${proposer}${txIds ? `&txs=${txIds.join(',')}` : ''}${parent ? `&parent=${parent}` : ''}`),
   submitTx: (tx: SignedTx) => post<{ id: string }>('/api/tx', txToJSON(tx)),
-  submitBlock: (block: any) => post<{ status: string; hash: string; height: number }>('/api/block', block),
+  submitBlock: (block: any) => post<{ status: string; hash: string; height: number; main?: boolean }>('/api/block', block),
   join: (code: string, name?: string) => post<{ token: string }>('/api/join', { code, name }),
+  login: (username: string, password: string, address: string) => post<{ token: string; name: string; username: string }>('/api/login', { username, password, address }),
+  session: () => request<{ username: string; name: string; address: string }>('/api/session'),
   names: () => request<Record<string, string>>('/api/names'),
   submitShares: (header: any, nonces: string[]) => post<{ accepted: number; hashrate: number }>('/api/shares', { header, nonces }),
   difficulty: () => request<{ mode: number; activeMiners: number; miners: { address: string; hashrate: number; work: number }[] }>('/api/difficulty'),

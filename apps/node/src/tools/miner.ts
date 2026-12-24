@@ -31,9 +31,10 @@ const sendShares = !args.get('no-shares')
 const sleepMs = Number(args.get('sleep') ?? 0)
 const CHUNK = 20_000
 
+let session = ''
 const get = async (p: string) => (await fetch(url + p)).json()
 const post = async (p: string, body: unknown) =>
-  (await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()
+  (await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session': session }, body: JSON.stringify(body) })).json()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** --seed wins; otherwise a named miner keeps its key on disk; otherwise a throwaway key. */
@@ -54,8 +55,12 @@ const key = loadKey()
 /** Join under --name and claim the faucet; an already-claimed faucet is fine. */
 async function claimFaucet(): Promise<void> {
   if (!name) return
-  const { token, error } = await post('/api/join', { code: name, name })
+  const password = process.env.ISFCR_PASSWORD // for nodes that need a login; --name is the username
+  const { token, error } = password
+    ? await post('/api/login', { username: name, password, address: key.address })
+    : await post('/api/join', { code: name, name })
   if (!token) return void console.log(`join failed: ${error}`)
+  session = token
   const r = await post('/api/faucet', { token, address: key.address })
   console.log(r.error ? `faucet: ${r.error}` : `faucet: ${r.amount} ISFCR on the way (arrives with the next block)`)
 }

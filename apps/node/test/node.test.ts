@@ -77,7 +77,7 @@ describe('node API', () => {
   })
 
   it('rejects join codes when open join is off', async () => {
-    const { app, node } = await setup({ OPEN_JOIN: '0' })
+    const { app, node } = await setup({ OPEN_JOIN: '0', JOIN_CODES: '1' })
     expect((await json(app, 'POST', '/api/join', { code: 'nope' })).status).toBe(400)
     const [code] = node.createJoinCodes(1)
     expect((await json(app, 'POST', '/api/join', { code })).status).toBe(200)

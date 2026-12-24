@@ -17,6 +17,7 @@
     "@fastify/websocket": "10.0.1",
     "@isfcr/core": "*",
     "fastify": "4.28.1",
+    "nodemailer": "11.1.0",
     "tsx": "4.19.2"
   }
 }

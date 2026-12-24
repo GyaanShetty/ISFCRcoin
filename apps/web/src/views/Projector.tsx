@@ -3,7 +3,7 @@ import { ConsensusMode } from '@isfcr/core'
 import { api, type BlockSummary, type LotteryStatus, type PosStatus } from '../api'
 import { Big } from '../components/Big'
 import { Logo } from '../components/Logo'
-import { ForkView, readPeer } from '../components/ForkView'
+import { ChainMap } from '../components/ChainMap'
 import { GameProjector } from '../components/GameProjector'
 import { EventFeed } from '../components/EventFeed'
 import { HOST_ATTESTED_MODES } from '@isfcr/core'
@@ -59,11 +59,12 @@ export function Projector() {
         <button className="white" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}>Full screen</button>
         <span className="status" style={{ fontSize: 20, padding: '12px 20px' }}><span className={`dot ${live.connected ? 'on' : ''}`} />{info ? modeName(info.mode) : '…'}</span>
       </header>
-      {info?.scheduledSwitch && <div className="banner switch" style={{ fontSize: 20, marginBottom: 16 }}>Switching to <b>{modeName(info.scheduledSwitch.mode)}</b> at block {info.scheduledSwitch.activateAt}</div>}
+      {info?.scheduledSwitch && <div className="banner switch" style={{ fontSize: 20, marginBottom: 16 }}>{info.oldRules ? 'Old rules: this node ignores the switch to' : 'Switching to'} <b>{modeName(info.scheduledSwitch.mode)}</b> at block {info.scheduledSwitch.activateAt}</div>}
 
       {info && (HOST_ATTESTED_MODES as readonly number[]).includes(info.nextMode) && (
         <div style={{ marginBottom: 16 }}><GameProjector names={names} /></div>
       )}
+      <div style={{ marginBottom: 16 }}><ChainMap names={names} /></div>
       <div className="pgrid">
         <div className="tile orange"><span className="label">Top miner's share</span><Big v={String(Math.round(topShare * 100))} sup="%" size="xl" /><span className="foot">of the last {blocks.length} blocks. A fair share would be {Math.round(fairShare * 100)}%.</span></div>
         <div className="tile blue"><span className="label">Seconds per block</span><Big v={avg ? avg.toFixed(1) : '–'} sup="s" size="xl" /><span className="foot">goal: 15s</span></div>
@@ -136,7 +137,6 @@ export function Projector() {
         )}
       </div>
       <div style={{ marginTop: 16 }}><EventFeed names={names} /></div>
-      {readPeer() && <div style={{ marginTop: 16 }}><ForkView peer={readPeer()} /></div>}
       <AdminPanel />
     </div>
   )

@@ -11,6 +11,12 @@ export interface NodeConfig {
   adminToken: string
   /** Skip join codes: any name gets a session (dev / trusted rooms). */
   openJoin: boolean
+  /** How students get in: their own username and password, a join code, or any name. */
+  login: 'accounts' | 'codes' | 'open'
+  smtpUrl?: string
+  mailFrom?: string
+  /** Address students open, as printed in the login email. */
+  publicUrl?: string
   /** Initial global PoW target; retargeting takes over from here. */
   initialTarget: bigint
   /** Base URLs of peer seed nodes, e.g. http://10.0.0.2:8080 */
@@ -60,6 +66,10 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
       instructor: seedKey('INSTRUCTOR_SEED', 'isfcr-dev-instructor', warnings),
       adminToken,
       openJoin: (env.OPEN_JOIN ?? '0') === '1',
+      login: env.OPEN_JOIN === '1' ? 'open' : env.JOIN_CODES === '1' ? 'codes' : 'accounts',
+      smtpUrl: env.SMTP_URL || undefined,
+      mailFrom: env.MAIL_FROM || undefined,
+      publicUrl: env.PUBLIC_URL?.replace(/\/$/, '') || undefined,
       initialTarget: MAX_TARGET / initialWork,
       peers: (env.PEERS ?? '').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean),
       followPeer: env.FOLLOW_PEER === '1',

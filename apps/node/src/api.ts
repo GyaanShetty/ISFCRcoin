@@ -7,7 +7,7 @@ import fastifyStatic from '@fastify/static'
 import websocket from '@fastify/websocket'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import {
-  type GenesisConfig, type SignedTx, ConsensusMode, PARAMS, SHARE_TARGET, SHARE_WORK, ValidationError,
+  type Block, type GenesisConfig, type SignedTx, addressFromPublicKey, txSender, ConsensusMode, PARAMS, SHARE_TARGET, SHARE_WORK, ValidationError,
   circulatingSupply, expectedMode, votingWeight, blockFromJSON, blockReward,
   blockToJSON, bytesToHex, difficulty, formatISFCR, hexToBytes, implementedModes, isValidAddress, txFromJSON, txToJSON,
 } from '@isfcr/core'
@@ -50,7 +50,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   const limiter = new RateLimiter()
   app.addHook('onRequest', async (req, reply) => {
     if (req.method !== 'POST' || !req.url.startsWith('/api/')) return
-    const joinLike = req.url.startsWith('/api/join') || req.url.startsWith('/api/faucet')
+    const joinLike = req.url.startsWith('/api/join') || req.url.startsWith('/api/login') || req.url.startsWith('/api/faucet')
     const ok = joinLike
       ? limiter.allow(`join:${req.ip}`, node.config.rateJoinPerMin, 60_000)
       : limiter.allow(`write:${req.ip}`, node.config.rateWritePerMin, 60_000)
@@ -84,6 +84,8 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
       implementedModes: implementedModes(),
       oldRules: node.config.oldRules,
       openJoin: node.config.openJoin,
+      login: node.config.login,
+      dishonest: node.dishonest,
       txgen: node.txgen.running,
       peers: peers.map((p) => ({ url: p.baseUrl, connected: p.connected })),
       clients: clients.size,
@@ -105,6 +107,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   node.on('tx', (tx: SignedTx, id: string) => broadcast({ type: 'tx', id, tx: txToJSON(tx) }))
   node.on('reset', (g: GenesisConfig) => broadcast({ type: 'reset', chainId: g.chainId }))
   node.on('slash', (e: { height: number; proposer: string }) => broadcast({ type: 'slash', ...e }))
+  node.on('settings', () => broadcast({ type: 'info', info: info() }))
   node.on('event', (e: unknown) => broadcast({ type: 'event', event: e }))
 
   app.get('/ws', { websocket: true }, (socket: WS) => {
@@ -130,6 +133,18 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     return a
   }
 
+  const limited = (msg: string, statusCode: number) => Object.assign(new Error(msg), { statusCode })
+  /**
+   * With accounts on, taking part needs a login, and only as the wallet that login owns.
+   * Reading the chain stays open, and other nodes still sync: they don't come through here.
+   */
+  const member = (req: FastifyRequest, address: string) => {
+    if (node.config.login !== 'accounts') return
+    const s = node.students.byToken(String(req.headers['x-session'] ?? ''))
+    if (!s) throw limited('sign in first', 401)
+    if (s.address !== address) throw limited('this login belongs to another wallet', 403)
+  }
+
   // ---- public read API ----
   app.get('/api/info', async () => info())
   app.get('/api/health', async () => ({ ok: true, chainId: node.chain.genesis.chainId, height: node.chain.height }))
@@ -150,6 +165,9 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
       .map((n) => ({ ...blockSummary(n), main: node.chain.isMain(n.hash) }))
       .sort((a, b) => a.height - b.height)
   })
+
+  /** Refused blocks, kept only to show the class what was tried. */
+  app.get('/api/falseblocks', async () => node.falseBlocks)
 
   app.get('/api/block/:id', async (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
     const id = req.params.id
@@ -176,10 +194,12 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   app.get('/api/sessions', async () => node.store.listSessions())
 
   /** Block template for miners. `txs` (comma-separated ids) restricts selection to the miner's picks. */
-  app.get('/api/template', async (req: FastifyRequest<{ Querystring: { proposer?: string; txs?: string } }>) => {
+  app.get('/api/template', async (req: FastifyRequest<{ Querystring: { proposer?: string; txs?: string; parent?: string } }>) => {
     const proposer = requireAddress(req.query.proposer)
     const ids = req.query.txs ? req.query.txs.split(',').filter(Boolean) : undefined
-    const t = node.template(proposer, ids)
+    // Building on an older block is how a student starts a competing chain.
+    if (req.query.parent && !node.dishonest) throw bad('building your own chain is switched off')
+    const t = node.template(proposer, ids, Date.now(), req.query.parent || undefined)
     return { block: blockToJSON(t.block), reward: t.reward.toString(), fees: t.fees.toString() }
   })
 
@@ -192,17 +212,28 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
       throw bad(`malformed tx: ${(e as Error).message}`)
     }
     if ((tx as any).type === 0) throw bad('coinbase txs cannot be submitted')
+    member(req, txSender(tx as SignedTx))
     return node.submitTx(tx as SignedTx)
   })
 
-  app.post('/api/block', async (req: FastifyRequest<{ Body: any }>) => {
-    let block
+  app.post('/api/block', async (req: FastifyRequest<{ Body: any }>, reply: FastifyReply) => {
+    let block: Block
     try {
       block = blockFromJSON(req.body)
     } catch (e) {
       throw bad(`malformed block: ${(e as Error).message}`)
     }
-    const r = node.submitBlock(block)
+    member(req, block.header.proposer)
+    let r
+    try {
+      r = node.submitBlock(block)
+    } catch (e) {
+      const seen = (e as Error).name === 'ValidationError' || e instanceof ValidationError
+      const limitOk = seen && limiter.allow(`false:${block.header.proposer}`, 10, 60_000)
+      const f = limitOk ? node.recordFalse(block, (e as Error).message) : null
+      if (f) return reply.code(400).send({ error: (e as Error).message, reasons: f.reasons })
+      throw e
+    }
     return { ...r, tip: node.chain.tip.hash, height: node.chain.height }
   })
 
@@ -219,6 +250,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
       throw bad(`malformed shares: ${(e as Error).message}`)
     }
     requireAddress(header.proposer)
+    member(req, header.proposer)
     return node.submitShares(header, nonces)
   })
 
@@ -249,9 +281,14 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   app.get('/api/round', async (req: FastifyRequest<{ Querystring: { who?: string } }>) =>
     node.rounds.status(req.query.who && isValidAddress(req.query.who) ? req.query.who : undefined))
 
+  const signer = (b: Record<string, any>) => {
+    try { return addressFromPublicKey(hexToBytes(String(b.publicKey))) } catch { throw bad('invalid public key') }
+  }
+
   /** A signed player action: { action, body, publicKey, signature }. */
   app.post('/api/round/act', async (req: FastifyRequest) => {
     const b = (req.body ?? {}) as Record<string, any>
+    member(req, signer(b))
     try {
       return node.rounds.act(String(b.action), hexToBytes(String(b.publicKey)), hexToBytes(String(b.signature)), (b.body ?? {}) as Record<string, any>)
     } catch (e) {
@@ -263,6 +300,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   app.post('/api/lottery/enter', async (req: FastifyRequest) => {
     const b = (req.body ?? {}) as Record<string, any>
+    member(req, signer(b))
     try {
       return node.lottery.enter(hexToBytes(String(b.publicKey)), hexToBytes(String(b.ticket)))
     } catch (e) {
@@ -274,6 +312,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   app.post('/api/attest', async (req: FastifyRequest) => {
     const b = (req.body ?? {}) as Record<string, any>
+    member(req, signer(b))
     try {
       return { attestations: node.pos.attest(String(b.blockHash), hexToBytes(String(b.publicKey)), hexToBytes(String(b.signature))) }
     } catch (e) {
@@ -290,6 +329,23 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
 
   app.post('/api/join', async (req: FastifyRequest<{ Body: { code?: string; name?: string } }>) =>
     ({ token: node.join(String(req.body?.code ?? ''), req.body?.name ? String(req.body.name) : undefined) }))
+  /** Username and password from the instructor's email, plus the wallet address this browser holds. */
+  app.post('/api/login', async (req: FastifyRequest) => {
+    const b = (req.body ?? {}) as Record<string, any>
+    const user = String(b.username ?? '').trim().toLowerCase().slice(0, 64)
+    const lock = `loginfail:${req.ip}:${user}`
+    // Counted before checking, so guesses sent in parallel can't slip past the limit.
+    if (!limiter.allow(lock, 10, 300_000)) throw limited('too many wrong passwords, try again in 5 minutes', 429)
+    const r = await node.students.login(user, String(b.password ?? ''), requireAddress(b.address))
+    limiter.clear(lock)
+    return r
+  })
+  /** Is this browser still signed in? */
+  app.get('/api/session', async (req) => {
+    const s = node.students.byToken(String(req.headers['x-session'] ?? ''))
+    if (!s) throw limited('sign in first', 401)
+    return { username: s.username, name: s.name, address: s.address }
+  })
   app.get('/api/names', async () => ({
     ...Object.fromEntries(node.txgen.bots().map((b, i) => [b.address, `Bot ${i + 1}`])),
     ...node.store.names(),
@@ -323,6 +379,18 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   })
   app.get('/api/admin/joincodes', { preHandler: admin }, async () => node.store.listJoinCodes())
 
+  // Student accounts
+  const users = (req: FastifyRequest) => (Array.isArray(body(req).usernames) ? body(req).usernames : []).map(String).slice(0, 1000) as string[]
+  app.get('/api/admin/students', { preHandler: admin }, async () =>
+    ({ students: node.students.list(), mailReady: node.students.mailReady, sending: node.students.busy, url: node.config.publicUrl ?? null }))
+  app.post('/api/admin/students', { preHandler: admin }, async (req) => node.students.add(String(body(req).text ?? '')))
+  app.post('/api/admin/students/email', { preHandler: admin }, async (req) => ({ sending: node.students.startSending(users(req)) }))
+  app.post('/api/admin/students/passwords', { preHandler: admin }, async (req) => ({ logins: await node.students.passwords(users(req)) }))
+  app.post('/api/admin/students/reset-wallet', { preHandler: admin }, async (req) => { users(req).forEach((u) => node.students.resetWallet(u)); return { ok: true } })
+  app.post('/api/admin/students/remove', { preHandler: admin }, async (req) => { users(req).forEach((u) => node.students.remove(u)); return { ok: true } })
+
+  app.post('/api/admin/dishonest', { preHandler: admin }, async (req) => { node.setDishonest(!!body(req).on); return { on: node.dishonest } })
+
   app.post('/api/admin/consensus', { preHandler: admin }, async (req: FastifyRequest) =>
     ({ txid: node.proposeConsensus(Number(body(req).mode), Number(body(req).activateIn ?? 5)) }))
 
@@ -353,6 +421,8 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   app.get('/api/admin/status', { preHandler: admin }, async () => ({
     txgen: node.txgen.running,
     openJoin: node.config.openJoin,
+    login: node.config.login,
+    dishonest: node.dishonest,
     joinCodes: node.store.listJoinCodes().length,
     sessions: node.store.listSessions().length,
   }))

@@ -15,7 +15,7 @@ export interface HistoryItem {
 
 export interface ClassEvent {
   at: number
-  kind: 'block' | 'switch-scheduled' | 'switch' | 'slash' | 'reset'
+  kind: 'block' | 'switch-scheduled' | 'switch' | 'slash' | 'reset' | 'fork' | 'reorg' | 'false'
   height: number
   text: string
   who?: Address
@@ -49,8 +49,18 @@ export class Activity {
     this.lastMode = null
   }
 
-  onTip(tip: ChainNode): void {
+  /** A valid block landed off the main chain. Only worth a line if it is racing the tip. */
+  onSideBlock(n: ChainNode): void {
+    const h = n.block.header
+    if (h.height !== this.node.chain.height) return
+    this.log({ at: Date.now(), kind: 'fork', height: h.height, who: h.proposer, mode: h.mode, text: `Fork: two blocks at height ${h.height}` })
+  }
+
+  onTip(tip: ChainNode, dropped = 0): void {
     const h = tip.block.header
+    if (dropped > 0) {
+      this.log({ at: Date.now(), kind: 'reorg', height: h.height, text: `A heavier branch won: ${dropped} ${dropped === 1 ? 'block' : 'blocks'} dropped` })
+    }
     if (this.lastMode !== null && h.mode !== this.lastMode) {
       this.log({ at: Date.now(), kind: 'switch', height: h.height, mode: h.mode, text: `Rules switched to ${ConsensusMode[h.mode]}` })
     }

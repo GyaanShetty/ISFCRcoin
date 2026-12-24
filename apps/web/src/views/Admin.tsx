@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { modeName } from '../format'
 import { useLive } from '../live'
-import { readPeer, writePeer } from '../components/ForkView'
+import { Students } from '../components/Students'
+import { readPeer, writePeer } from '../peer'
 
 const KEY = 'isfcr.admin.v1'
 const read = () => { try { return localStorage.getItem(KEY) ?? '' } catch { return '' } }
 const write = (t: string) => { try { localStorage.setItem(KEY, t) } catch { /* private mode */ } }
 
-interface Status { txgen: boolean; openJoin: boolean; joinCodes: number; sessions: number }
+interface Status { txgen: boolean; openJoin: boolean; login: string; dishonest: boolean; joinCodes: number; sessions: number }
 
 /** Instructor page: sign in with the admin token, then run the session from here. */
 export function Admin() {
@@ -53,7 +54,7 @@ export function Admin() {
         <Session token={token} status={status} refresh={() => check()} />
         <ForkDemo />
         <Questions token={token} />
-        <JoinCodes token={token} openJoin={status.openJoin} />
+        {status.login === 'accounts' ? <Students token={token} /> : <JoinCodes token={token} openJoin={status.openJoin} />}
       </div>
     </div>
   )
@@ -111,13 +112,20 @@ function Session({ token, status, refresh }: { token: string; status: Status; re
       </div>
       <p className="hint" style={{ margin: 0 }}>Bot wallets keep the mempool full so fee priority is visible. They also stake and enter the lottery, so slotted modes never stall.</p>
       <div className="row between">
+        <span>Dishonest miners</span>
+        <button className={status.dishonest ? 'white' : ''} aria-pressed={status.dishonest} onClick={() => run('dishonest', { on: !status.dishonest }, status.dishonest ? 'Cheating is off.' : 'Students now have a Dishonest miner card on the Mine tab.')}>
+          {status.dishonest ? 'On' : 'Off'}
+        </button>
+      </div>
+      <p className="hint" style={{ margin: 0 }}>Lets students upload false blocks and build their own chain. False blocks are always refused, but a chain that gets heavier really does replace the class one.</p>
+      <div className="row between">
         <span>Past sessions</span><span className="fee">{status.sessions}</span>
       </div>
       {!confirming ? (
         <button onClick={() => setConfirming(true)}>Reset session</button>
       ) : (
         <div className="stack">
-          <p className="hint" style={{ margin: 0 }}>Starts a new chain. Balances go back to zero, the leaderboard is archived, join codes stay valid.</p>
+          <p className="hint" style={{ margin: 0 }}>Starts a new chain. Balances go back to zero, the leaderboard is archived, logins stay valid.</p>
           <div className="grid2">
             <button className="primary" onClick={() => { setConfirming(false); run('reset', {}, 'New session started.') }}>Reset now</button>
             <button onClick={() => setConfirming(false)}>Cancel</button>

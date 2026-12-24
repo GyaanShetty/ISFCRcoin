@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { initials, modeName } from '../format'
 import { useLive } from '../live'
+import { miner } from '../miner'
 import { notify, useNotify } from '../notify'
 import { prefs, usePrefs } from '../prefs'
 import { useProgress } from '../progress'
@@ -47,11 +48,18 @@ export function AccountMenu() {
   const p = useProgress()
   const pr = usePrefs()
   const badges = useBadges()
+  const live = useLive()
   const [copied, setCopied] = useState(false)
   if (!account || !key) return null
   const close = () => notify.closeAccount()
   const got = badges.filter((b) => b.got).length
   const signOut = () => {
+    if (live.info?.login === 'accounts') {
+      // The key stays here, so the same login gets the same wallet back.
+      if (!confirm('Sign out? Your wallet stays in this browser, so sign in here again to get it back.')) return
+      miner.stop(); wallet.setName(null); wallet.setToken(null); close()
+      return
+    }
     if (!confirm('Sign out and forget this key on this device? Back up your key first (Wallet → Key backup) if you want these coins later.')) return
     wallet.forget(); wallet.setName(null); wallet.setToken(null); close()
   }

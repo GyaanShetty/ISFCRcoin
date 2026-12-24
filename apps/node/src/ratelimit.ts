@@ -25,6 +25,8 @@ export class RateLimiter {
     return !!h && this.now() < h.reset && h.n >= limit
   }
 
+  clear(key: string): void { this.hits.delete(key) }
+
   private sweep(): void {
     const t = this.now()
     for (const [k, h] of this.hits) if (t >= h.reset) this.hits.delete(k)
