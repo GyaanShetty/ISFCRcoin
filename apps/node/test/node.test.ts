@@ -295,9 +295,23 @@ describe('proof of stake on the node', () => {
       const first = await propose()
       expect(decodePosProof(first.tpl.header.proof).attestations.length).toBe(1)
 
+      // The app open in three tabs: each asks a moment apart and signs. All get the same block, so nobody is slashed.
+      tick(15_000)
+      const tabs = []
+      for (let i = 0; i < 3; i++) {
+        tabs.push(blockFromJSON((await json(app, 'GET', `/api/template?proposer=${alice.address}`)).body.block))
+        tick(40)
+      }
+      const signed = tabs.map((t) => blockToJSON({ ...t, header: sealPosHeader(t.header, alice.privateKey, alice.publicKey) }))
+      expect(new Set(signed.map((b) => JSON.stringify(b))).size).toBe(1)
+      for (const b of signed) await json(app, 'POST', '/api/block', b)
+      expect(node.mempool.list().some((e) => e.tx.body.type === TxType.Slash)).toBe(false)
+      tick(15_000)
+      const mine = await propose()
+
       // Double-sign at the same height: the node files slashing evidence by itself.
-      // (Rewind the tip by proposing a sibling of `first` on the same parent.)
-      const sibling = { ...first.tpl, header: sealPosHeader({ ...first.tpl.header, timestamp: first.tpl.header.timestamp + 1 }, alice.privateKey, alice.publicKey) }
+      // (Rewind the tip by proposing a sibling of `mine` on the same parent.)
+      const sibling = { ...mine.tpl, header: sealPosHeader({ ...mine.tpl.header, timestamp: mine.tpl.header.timestamp + 1 }, alice.privateKey, alice.publicKey) }
       expect((await json(app, 'POST', '/api/block', blockToJSON(sibling))).body.status).toBe('added')
       const slashTx = node.mempool.list().find((e) => e.tx.body.type === TxType.Slash)
       expect(slashTx).toBeDefined()

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { ConsensusMode } from '@isfcr/core'
 import { api, type RoundStatus } from '../api'
-import { compact, shortAddr } from '../format'
+import { compact, shortAddr, plural } from '../format'
 
 const adminToken = () => { try { return localStorage.getItem('isfcr.admin.v1') ?? '' } catch { return '' } }
 
@@ -53,7 +53,7 @@ export function GameProjector({ names }: { names: Record<string, string> }) {
             <div className="stack" style={{ justifyContent: 'center' }}>
               <div className="big-code">{code}</div>
               <p className="muted" style={{ textAlign: 'center', fontSize: 18 }}>Scan with your camera, or type the code. It changes every 10 seconds.</p>
-              <p style={{ textAlign: 'center', fontSize: 22 }}>{s.present ?? 0} people checked in</p>
+              <p style={{ textAlign: 'center', fontSize: 22 }}>{plural(s.present ?? 0, 'person', 'people')} checked in</p>
             </div>
           </div>
         )}
@@ -71,7 +71,7 @@ export function GameProjector({ names }: { names: Record<string, string> }) {
         </div>
         <p className="muted" style={{ fontSize: 18 }}>
           {s.mode === ConsensusMode.PoK
-            ? `${s.answers ?? 0} answers locked in${s.correct != null ? `, ${s.correct} correct` : ''}`
+            ? `${plural(s.answers ?? 0, 'answer')} locked in${s.correct != null ? `, ${s.correct} correct` : ''}`
             : `${s.ballots ?? 0} votes cast`}
         </p>
         {s.mode === ConsensusMode.QtV && s.tally && (
@@ -101,7 +101,7 @@ export function GameProjector({ names }: { names: Record<string, string> }) {
       <section className="card">
         <h2>Timers for block {s.height}</h2>
         <p className="hint">The host hands every miner a random wait. The shortest one wins. Everyone has to trust the host's timer.</p>
-        <p style={{ fontSize: 22 }}>{s.entrants ?? 0} timers running{s.shortest ? `, shortest ${compact(s.shortest.waitMs / 1000).join('')}s (${name(s.shortest.address)})` : ''}</p>
+        <p style={{ fontSize: 22 }}>{plural(s.entrants ?? 0, 'timer')} running{s.shortest ? `, shortest ${compact(s.shortest.waitMs / 1000).join('')}s (${name(s.shortest.address)})` : ''}</p>
         {winner}
       </section>
     )

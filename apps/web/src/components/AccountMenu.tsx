@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { api } from '../api'
 import { initials, modeName } from '../format'
 import { useLive } from '../live'
@@ -39,6 +39,37 @@ export function AccountButton() {
     <button className="avatar avatar-btn" aria-label="Account" onClick={() => notify.openAccount()}>
       {initials(name ?? '?')}
     </button>
+  )
+}
+
+/** A password only the student knows. The first one comes from the instructor and is easy to guess. */
+function ChangePassword() {
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    try {
+      await api.changePassword(password)
+      setPassword(''); setOpen(false); setMsg('Password changed. Use the new one next time you sign in.')
+    } catch (e) { setErr((e as Error).message) }
+  }
+  return (
+    <>
+      <button onClick={() => { setOpen(!open); setMsg(''); setErr('') }} aria-expanded={open}>Change password</button>
+      {open && (
+        <form className="stack" onSubmit={save}>
+          <label className="field"><span>New password, at least 8 characters</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} autoFocus />
+          </label>
+          <button className="primary" disabled={password.length < 8}>Save password</button>
+        </form>
+      )}
+      {err && <div className="error" role="alert">{err}</div>}
+      {msg && <p className="hint" role="status">{msg}</p>}
+    </>
   )
 }
 
@@ -106,6 +137,7 @@ export function AccountMenu() {
           <button onClick={() => notify.openTutorial()}>Replay tutorial</button>
           <button onClick={() => { tips.showAll(); close() }}>Show tips again</button>
         </div>
+        {live.info?.login === 'accounts' && <ChangePassword />}
         <a href="#/learn/inside" onClick={close}><button style={{ width: '100%' }}>How the app works inside</button></a>
         <button className="ghost bad" onClick={signOut}>Sign out</button>
       </section>

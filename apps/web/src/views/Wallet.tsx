@@ -38,7 +38,7 @@ export function Wallet() {
 
       <div className="wallet-grid">
       <div className="stack">
-      <Tip id="wallet-send">To send coins, ask a classmate for their address. It's under Receive on their phone.</Tip>
+      <Tip id="wallet-send">To send coins, pick a classmate and an amount. Everyone in the room can see it land in a block.</Tip>
       <Send nextNonce={acct?.nextNonce ?? 0} chainId={live.info?.chainId} balance={acct?.balance} />
 
       <section className="card stack">
@@ -64,6 +64,8 @@ function Send({ nextNonce, chainId, balance }: { nextNonce: number; chainId?: st
   const live = useLive()
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
+  const [names, setNames] = useState<Record<string, string>>({})
+  useEffect(() => { api.names().then(setNames).catch(() => {}) }, [live.tipVersion])
   const [fee, setFee] = useState('0.1')
   const [review, setReview] = useState(false)
   const [last, setLast] = useState<SignedTx | null>(null)
@@ -100,6 +102,7 @@ function Send({ nextNonce, chainId, balance }: { nextNonce: number; chainId?: st
       const tx = signTx({ chainId: chainId!, nonce: nextNonce, fee: feeU, body: { type: TxType.Transfer, to, amount: amt } }, key!.privateKey, key!.publicKey)
       await api.submitTx(tx)
       setLast(tx); setLanded(null); setAmount(''); setReview(false)
+      setTimeout(() => document.querySelector('.tracker')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
     } catch (e) {
       const m = (e as Error).message
       setErr(/nonce/i.test(m) ? 'Your previous send is still being processed. Wait for the next block and try again.' : m)
@@ -108,12 +111,21 @@ function Send({ nextNonce, chainId, balance }: { nextNonce: number; chainId?: st
     }
   }
 
+  const people = Object.entries(names).filter(([a, n]) => a !== key.address && !/^Bot \d+$/.test(n)).sort((a, b) => a[1].localeCompare(b[1]))
   const stage = !last ? -1 : landed !== null ? 2 : 1
   return (
     <section className="card stack">
       <h3>Send</h3>
       {!review ? (<>
-        <label className="field"><span>To</span><input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="isfcr1…" /></label>
+        {people.length > 0 && (
+          <label className="field"><span>Classmate</span>
+            <select value={names[to] ? to : ''} onChange={(e) => setTo(e.target.value)}>
+              <option value="">Pick someone</option>
+              {people.map(([a, n]) => <option key={a} value={a}>{n}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="field"><span>{people.length ? 'Or paste an address' : 'To'}</span><input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="isfcr1…" /></label>
         <label className="field"><span>Amount</span><input value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} placeholder="0.0" /></label>
         <div className="pills quick">
           {['1', '5', '10'].map((q) => <button key={q} onClick={() => setAmount(q)}>{q}</button>)}
@@ -130,7 +142,7 @@ function Send({ nextNonce, chainId, balance }: { nextNonce: number; chainId?: st
       </>) : (
         <div className="review stack">
           <dl className="sheet-facts">
-            <dt>To</dt><dd className="mono wrap">{to}</dd>
+            <dt>To</dt><dd className="wrap">{names[to] && <><b>{names[to]}</b><br /></>}<span className="mono">{to}</span></dd>
             <dt>Amount</dt><dd>{coins(amt)} ISFCR</dd>
             <dt>Fee</dt><dd>{fee} ISFCR</dd>
             <dt>Total</dt><dd><b>{coins(amt + feeU)} ISFCR</b></dd>

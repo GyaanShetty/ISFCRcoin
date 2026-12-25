@@ -52,7 +52,7 @@ export function StakePanel({ acct }: { acct: AccountView | null }) {
     <>
       {slash && (
         <div className="banner warn">
-          {slash.proposer === me ? 'You' : names[slash.proposer] ?? shortAddr(slash.proposer)} signed two blocks at #{slash.height} and lost half their stake.
+          {slash.proposer === me ? 'You' : names[slash.proposer] ?? shortAddr(slash.proposer)} signed two blocks at #{slash.height} and lost half {slash.proposer === me ? 'your' : 'their'} stake.
         </div>
       )}
       <div className="grid2">
@@ -83,7 +83,8 @@ export function StakePanel({ acct }: { acct: AccountView | null }) {
 
       {v.proposed.length > 0 && (
         <div className="pills">
-          {v.proposed.slice(0, 4).map((p, i) => <span key={i} className={`chip ${p.status === 'added' ? 'ok' : 'bad'}`}>#{p.height} {p.status === 'added' ? 'proposed' : p.status}</span>)}
+          {/* "duplicate" means another tab of ours sent this same block first */}
+          {v.proposed.slice(0, 4).map((p, i) => { const sent = p.status === 'added' || p.status === 'duplicate'; return <span key={i} className={`chip ${sent ? 'ok' : 'bad'}`}>#{p.height} {sent ? 'proposed' : p.status}</span> })}
         </div>
       )}
 

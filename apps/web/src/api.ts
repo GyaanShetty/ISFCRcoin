@@ -40,6 +40,8 @@ export interface Info {
   /** The instructor lets students try cheating. */
   dishonest: boolean
   clients: number
+  /** What students type to open the app. */
+  url: string | null
   params: { targetBlockMs: number; maxTxsPerBlock: number; minFee: string; halvingInterval: number; shareTarget: string; shareWork: number }
 }
 
@@ -183,6 +185,7 @@ export const api = {
   submitBlock: (block: any) => post<{ status: string; hash: string; height: number; main?: boolean }>('/api/block', block),
   join: (code: string, name?: string) => post<{ token: string }>('/api/join', { code, name }),
   login: (username: string, password: string, address: string) => post<{ token: string; name: string; username: string }>('/api/login', { username, password, address }),
+  changePassword: (password: string) => post<{ ok: true }>('/api/password', { password }),
   session: () => request<{ username: string; name: string; address: string }>('/api/session'),
   names: () => request<Record<string, string>>('/api/names'),
   submitShares: (header: any, nonces: string[]) => post<{ accepted: number; hashrate: number }>('/api/shares', { header, nonces }),

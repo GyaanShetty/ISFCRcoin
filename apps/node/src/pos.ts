@@ -28,6 +28,8 @@ export class PosService {
   private atts = new Map<string, Map<Address, Attestation>>() // block hash → attester → attestation
   private proposed = new Set<string>() // `${height}:${round}` the bots already proposed
   private signedAt = new Map<string, Block>() // `${height}:${proposer}` → first block seen
+  private reported = new Set<string>() // `${height}:${proposer}` with evidence already filed
+  private turns = new Map<string, unknown>() // `${parent}:${round}:${proposer}` → the one block offered for that turn
   private timer: NodeJS.Timeout | null = null
 
   constructor(private node: IsfcrNode, private bots: () => KeyPair[]) {}
@@ -45,9 +47,11 @@ export class PosService {
     this.atts.clear()
     this.proposed.clear()
     this.signedAt.clear()
+    this.reported.clear()
+    this.turns.clear()
   }
 
-  private nextIsPos(): boolean {
+  nextIsPos(): boolean {
     const tip = this.node.chain.tip.state
     return expectedMode(tip, tip.height + 1, { ignoreGovernance: this.node.config.oldRules }) === ConsensusMode.PoS
   }
@@ -88,6 +92,23 @@ export class PosService {
     return pool.size
   }
 
+  /**
+   * One block per turn, however often a proposer asks. Someone with the app open in several tabs
+   * would otherwise be handed a slightly different block in each, sign them all, and be slashed.
+   * Signing the same block twice gives the same bytes, which is no offence.
+   */
+  oncePerTurn<T>(proposer: Address, now: number, build: () => T): T {
+    const { hash, state } = this.node.chain.tip
+    const round = posRound(state.recentTimestamps[state.recentTimestamps.length - 1], now)
+    const key = `${hash}:${round}:${proposer}`
+    if (this.turns.has(key)) return this.turns.get(key) as T
+    const prefix = `${hash}:${round}:`
+    for (const k of this.turns.keys()) if (!k.startsWith(prefix)) this.turns.delete(k)
+    const made = build()
+    if (round >= 0 && posLeader(state, round) === proposer) this.turns.set(key, made)
+    return made
+  }
+
   /** Placeholder proof carrying the pooled attestations; the proposer signs over the rest. */
   templateProof(prevHash: string): Uint8Array {
     const atts = [...(this.atts.get(prevHash)?.values() ?? [])]
@@ -104,7 +125,8 @@ export class PosService {
       this.signedAt.set(key, n.block)
       return
     }
-    if (equalBytes(posSigningBytes(first.header), posSigningBytes(h))) return
+    if (equalBytes(posSigningBytes(first.header), posSigningBytes(h)) || this.reported.has(key)) return
+    this.reported.add(key)
     try {
       this.node.hostSubmit({ type: TxType.Slash, headerA: encodeHeader(first.header), headerB: encodeHeader(h) })
       this.node.emit('slash', { height: h.height, proposer: h.proposer })

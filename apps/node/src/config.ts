@@ -39,8 +39,12 @@ export interface NodeConfig {
   webDist?: string
 }
 
-function seedKey(envName: string, devLabel: string, warnings: string[]): KeyPair {
-  const hex = process.env[envName]
+/** Keys anyone can work out from the public code. For tests, and to keep chains made before keys were private readable. */
+export const devKeys = () => ({ faucet: keyPairFromPrivate(sha256(utf8ToBytes('isfcr-dev-faucet'))), instructor: keyPairFromPrivate(sha256(utf8ToBytes('isfcr-dev-instructor'))) })
+
+function seedKey(env: NodeJS.ProcessEnv, envName: string, devLabel: string, warnings: string[]): KeyPair {
+  const hex = env[envName]
+  if (hex && !/^[0-9a-f]{64}$/i.test(hex)) throw new Error(`${envName} must be 64 hex characters (openssl rand -hex 32)`)
   if (hex) return keyPairFromPrivate(hexToBytes(hex))
   warnings.push(`${envName} not set; using an insecure dev key`)
   return keyPairFromPrivate(sha256(utf8ToBytes(devLabel)))
@@ -58,7 +62,7 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
     if (env.ADMIN_TOKEN!.length < 12) throw new Error('ADMIN_TOKEN must be at least 12 characters')
   }
   if ((env.OPEN_JOIN ?? '0') === '1') warnings.push('OPEN_JOIN=1: anyone can mint unlimited faucet wallets. Use instructor-issued join codes for a real session')
-  if (env.OPEN_JOIN !== '1' && env.JOIN_CODES !== '1' && env.EMAIL_LOGINS !== '1') warnings.push('passwords are the same as usernames, so anyone can guess them. Set EMAIL_LOGINS=1 for real passwords')
+  if (env.OPEN_JOIN !== '1' && env.JOIN_CODES !== '1' && env.EMAIL_LOGINS !== '1') warnings.push('passwords are the same as usernames, until students choose their own (Account > Change password). EMAIL_LOGINS=1 gives random ones')
   return {
     warnings,
     config: {
@@ -66,8 +70,8 @@ export function loadConfig(env = process.env): { config: NodeConfig; warnings: s
       host: env.HOST ?? '0.0.0.0',
       dbPath: env.DB_PATH ?? './data/isfcr.sqlite',
       chainName: env.CHAIN_NAME ?? 'isfcr',
-      faucet: seedKey('FAUCET_SEED', 'isfcr-dev-faucet', warnings),
-      instructor: seedKey('INSTRUCTOR_SEED', 'isfcr-dev-instructor', warnings),
+      faucet: seedKey(env, 'FAUCET_SEED', 'isfcr-dev-faucet', warnings),
+      instructor: seedKey(env, 'INSTRUCTOR_SEED', 'isfcr-dev-instructor', warnings),
       adminToken,
       openJoin: (env.OPEN_JOIN ?? '0') === '1',
       login: env.OPEN_JOIN === '1' ? 'open' : env.JOIN_CODES === '1' ? 'codes' : 'accounts',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 
-interface Row { username: string; name: string; email: string | null; ready: boolean; joined: boolean; emailedAt: number | null; mailError: string | null }
+interface Row { username: string; name: string; email: string | null; ready: boolean; joined: boolean; ownPassword: boolean; emailedAt: number | null; mailError: string | null }
 interface Data { students: Row[]; mailReady: boolean; sending: boolean; simple: boolean; url: string | null }
 interface Login { username: string; name: string; password: string }
 
@@ -36,7 +36,7 @@ export function Students({ token }: { token: string }) {
     const r = await run('students/passwords', { usernames })
     if (r) { setLogins(r.logins); setMsg('') }
   }
-  const status = (s: Row) => s.mailError ? `Email failed: ${s.mailError}` : s.joined ? 'Joined' : s.emailedAt ? 'Emailed' : s.ready ? (simple ? 'Not joined yet' : 'Has a password') : 'No login yet'
+  const status = (s: Row) => s.mailError ? `Email failed: ${s.mailError}` : s.joined ? (s.ownPassword ? 'Joined, own password' : 'Joined') : s.emailedAt ? 'Emailed' : s.ready ? (simple ? 'Not joined yet' : 'Has a password') : 'No login yet'
 
   return (
     <section className="card stack admin-wide admin-students">
@@ -45,14 +45,14 @@ export function Students({ token }: { token: string }) {
         <span className="hint">{students.filter((s) => s.joined).length} joined of {students.length}</span>
       </div>
       <p className="hint">{simple
-        ? 'Only people on this list can join, and their password is the same as their username. One per line: a username, or name, username.'
+        ? 'Only people on this list can join, and their first password is the same as their username. They can change it from the account menu. One per line: a username, or name, username.'
         : 'Only people on this list can join. One per line: name, email. The part before @ becomes the username, or add your own as a third item.'}</p>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label="Students to add" placeholder={simple ? 'PES1UG24CS001\nAsha Rao, asha' : 'Asha Rao, asha@example.edu\nRavi Kumar, ravi@example.edu, PES1UG24CS001'} />
       <div className="row">
         <button className="primary" onClick={add} disabled={!text.trim()}>Add students</button>
         {waiting.length > 0 && mailReady && <button className="white" onClick={() => email(waiting)} disabled={sending}>{sending ? 'Sending' : `Email ${waiting.length} ${waiting.length === 1 ? 'login' : 'logins'}`}</button>}
         {waiting.length > 0 && <button onClick={() => show(waiting)} disabled={sending}>Show {waiting.length === 1 ? 'login' : `${waiting.length} logins`} to print</button>}
-        {simple && students.length > 0 && <button onClick={() => setLogins(students.map((s) => ({ username: s.username, name: s.name, password: s.username })))}>Print logins</button>}
+        {simple && students.length > 0 && <button onClick={() => setLogins(students.map((s) => ({ username: s.username, name: s.name, password: s.ownPassword ? '(their own)' : s.username })))}>Print logins</button>}
       </div>
       {!simple && !mailReady && <div className="banner">Email is not set up yet. Copy <span className="mono">apps/node/.env.example</span> to <span className="mono">.env</span>, fill in the mailbox and restart the node. Until then you can print the logins.</div>}
       {mailReady && data.url && <p className="hint">The email links to {data.url}</p>}
@@ -81,7 +81,7 @@ export function Students({ token }: { token: string }) {
               ) : (
                 <div className="row">
                   {mailReady && s.email && <button className="small" disabled={sending} onClick={() => email([s.username])}>{s.emailedAt ? 'Email a new password' : 'Email login'}</button>}
-                  {!simple && <button className="small" disabled={sending} onClick={() => show([s.username])}>New password</button>}
+                  {(!simple || s.ownPassword) && <button className="small" disabled={sending} onClick={() => show([s.username])}>{simple ? 'Forgot password' : 'New password'}</button>}
                   {s.joined && <button className="small" onClick={() => setAsk({ user: s.username, what: 'reset-wallet' })}>Lost device</button>}
                   <button className="small" onClick={() => setAsk({ user: s.username, what: 'remove' })}>Remove</button>
                 </div>

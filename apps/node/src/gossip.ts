@@ -1,5 +1,7 @@
-import { blockFromJSON, txFromJSON, type SignedTx } from '@isfcr/core'
+import { ValidationError, blockFromJSON, txFromJSON, type SignedTx } from '@isfcr/core'
 import type { IsfcrNode } from './node'
+
+const RETRY_MS = 3000
 
 /**
  * Connection to another seed node. Subscribes to its WebSocket feed, relays
@@ -9,6 +11,7 @@ import type { IsfcrNode } from './node'
 export class Peer {
   private ws: WebSocket | null = null
   private closed = false
+  private syncing = false
   connected = false
 
   constructor(private node: IsfcrNode, readonly baseUrl: string) {}
@@ -19,14 +22,39 @@ export class Peer {
     this.ws = ws
     ws.onopen = () => {
       this.connected = true
-      this.sync().catch((e) => console.warn(`[peer ${this.baseUrl}] sync failed: ${e.message}`))
+      this.catchUp()
     }
-    ws.onmessage = (ev) => this.handle(JSON.parse(String(ev.data))).catch(() => {})
+    ws.onmessage = async (ev) => {
+      try {
+        await this.handle(JSON.parse(String(ev.data)))
+      } catch (e) {
+        // A refused block is final. Anything else (a dropped request) may have left a gap.
+        if (!(e instanceof ValidationError)) this.catchUp()
+      }
+    }
     ws.onclose = () => {
       this.connected = false
-      if (!this.closed) setTimeout(() => this.connect(), 3000)
+      if (!this.closed) setTimeout(() => this.connect(), RETRY_MS)
     }
     ws.onerror = () => ws.close()
+  }
+
+  /** Syncs until it works, so a dropped request can't leave this node behind for good. */
+  private async catchUp(): Promise<void> {
+    if (this.syncing) return
+    this.syncing = true
+    try {
+      while (this.connected && !this.closed) {
+        try {
+          return await this.sync()
+        } catch (e) {
+          console.warn(`[peer ${this.baseUrl}] sync failed, trying again: ${(e as Error).message}`)
+          await new Promise((r) => setTimeout(r, RETRY_MS))
+        }
+      }
+    } finally {
+      this.syncing = false
+    }
   }
 
   close(): void {
@@ -35,7 +63,7 @@ export class Peer {
   }
 
   private async get(path: string): Promise<any> {
-    const res = await fetch(this.baseUrl + path)
+    const res = await fetch(this.baseUrl + path, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`)
     return res.json()
   }

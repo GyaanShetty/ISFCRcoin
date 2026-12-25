@@ -82,7 +82,7 @@ export function App() {
           <AccountButton />
           <div style={{ minWidth: 0 }}>
             <div className="name">Hi, {name}</div>
-            <div className="sub">ISFCRcoin · block #{info?.height ?? '…'}</div>
+            <div className="sub">Block #{info?.height ?? '…'}</div>
           </div>
         </div>
         <FullscreenButton />

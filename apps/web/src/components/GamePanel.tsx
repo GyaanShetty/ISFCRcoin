@@ -3,7 +3,7 @@ import { ConsensusMode } from '@isfcr/core'
 import { api } from '../api'
 import { Big } from './Big'
 import { Tip } from './Tip'
-import { shortAddr } from '../format'
+import { shortAddr, plural } from '../format'
 import { useLive } from '../live'
 import { act, lockAnswer, useRound } from '../round'
 import { useWallet } from '../wallet'
@@ -74,7 +74,7 @@ function PoET({ now, name }: { now: number; name: (a: string) => string }) {
         <div className="tile orange">
           <span className="label">Your timer</span>
           <Big v={mine == null ? '…' : (mine / 1000).toFixed(1)} sup="s" />
-          <span className="foot">{s.entrants ?? 0} timers running</span>
+          <span className="foot">{plural(s.entrants ?? 0, 'timer')} running</span>
         </div>
         <div className="tile blue">
           <span className="label">Shortest timer</span>
@@ -97,7 +97,7 @@ function Presence({ secs }: { secs: number }) {
         <div className={`tile ${s.checkedIn ? 'paper' : 'orange'}`}>
           <span className="label">You</span>
           <Big v={s.checkedIn ? 'In the room' : 'Not checked in'} size="name" />
-          <span className="foot">{s.present ?? 0} people checked in</span>
+          <span className="foot">{plural(s.present ?? 0, 'person', 'people')} checked in</span>
         </div>
         <div className="tile blue">
           <span className="label">Draw in</span>
@@ -119,11 +119,13 @@ function Presence({ secs }: { secs: number }) {
 }
 
 function Choices({ s, onPick, disabled }: { s: NonNullable<ReturnType<typeof useRound>['status']>; onPick: (i: number) => void; disabled: boolean }) {
+  const [picked, setPicked] = useState<{ round: number | undefined; i: number } | null>(null)
+  const mine = (i: number) => picked?.round === s.height && picked?.i === i
   return (
     <div className="choices">
       {s.choices?.map((c, i) => (
-        <button key={i} disabled={disabled} onClick={() => onPick(i)}
-          className={s.answer != null ? (i === s.answer ? 'right' : '') : ''}>{c}</button>
+        <button key={i} disabled={disabled} onClick={() => { setPicked({ round: s.height, i }); onPick(i) }} aria-pressed={mine(i)}
+          className={s.answer != null ? (i === s.answer ? 'right' : mine(i) ? 'wrong' : '') : mine(i) ? 'picked' : ''}>{c}</button>
       ))}
     </div>
   )
@@ -140,7 +142,7 @@ function Knowledge({ secs }: { secs: number }) {
         <div className="row between"><span className="muted">Question for block {s.height}</span><span className="chip">{closed ? 'closed' : `${secs}s left`}</span></div>
         <h2 style={{ lineHeight: 1.25 }}>{s.question}</h2>
         <Choices s={s} disabled={!!s.locked || closed} onPick={(i) => run(() => lockAnswer(i), 'Locked in.')} />
-        <div className="hint">{closed ? `${s.correct ?? 0} of ${s.answers ?? 0} answered correctly.` : s.locked ? 'Locked in. Wait for answers to close.' : `${s.answers ?? 0} answers locked in so far.`}</div>
+        <div className="hint">{closed ? `${s.correct ?? 0} of ${s.answers ?? 0} answered correctly.` : s.locked ? 'Locked in. Wait for answers to close.' : `${plural(s.answers ?? 0, 'answer')} locked in so far.`}</div>
         {msg && <div className="hint">{msg}</div>}
         <details>
           <summary>Why you can trust the answer</summary>

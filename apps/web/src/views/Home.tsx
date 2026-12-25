@@ -12,7 +12,7 @@ import { GamePanel } from '../components/GamePanel'
 import { ChainStrip } from '../components/ChainStrip'
 import { useCountUp } from '../components/CountUp'
 import { UNIT } from '@isfcr/core'
-import { coins, compact, leadingZeroBits } from '../format'
+import { coins, compact, leadingZeroBits, modeName, twoPlaces } from '../format'
 import { useLive } from '../live'
 import { miner, useMiner } from '../miner'
 import { useWallet } from '../wallet'
@@ -54,7 +54,7 @@ export function Home() {
   return (
     <div className="home">
       <div className="home-main stack">
-      {!powMode && !posMode && !lotteryMode && !gameMode && <div className="banner warn">The class is in <b>{live.info?.modeName}</b> mode. Hash mining is paused for this round.</div>}
+      {!powMode && !posMode && !lotteryMode && !gameMode && <div className="banner warn">The class is in <b>{live.info ? modeName(live.info.mode) : ''}</b> mode. Hash mining is paused for this round.</div>}
       {dynamic && (
         <div className="banner switch">
           <b>Dynamic PoW</b>: your target is scaled to your speed, so a phone and a gaming laptop get about the same odds.
@@ -73,7 +73,7 @@ export function Home() {
           <a href="#/wallet"><button className="small white">Send</button></a>
         </div>
         <div style={{ marginTop: 10 }}>
-          <Big v={acct ? balanceShown.toFixed(balanceShown % 1 ? 2 : 0).replace(/\.?0+$/, '') || '0' : '…'} small="ISFCR" size="xl" />
+          <Big v={acct ? twoPlaces(balanceShown) : '…'} small="ISFCR" size="xl" />
         </div>
         {pending > 0 && <div className="hint" style={{ marginTop: 8 }}>{pending} transaction{pending > 1 ? 's' : ''} waiting to be mined</div>}
       </section>

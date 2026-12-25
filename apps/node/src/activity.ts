@@ -1,4 +1,4 @@
-import { type Address, ConsensusMode, TxType, addressFromPublicKey, txId } from '@isfcr/core'
+import { type Address, ConsensusMode, TxType, addressFromPublicKey, txId, MODE_TITLES } from '@isfcr/core'
 import type { ChainNode } from './chain'
 import type { IsfcrNode } from './node'
 
@@ -62,13 +62,13 @@ export class Activity {
       this.log({ at: Date.now(), kind: 'reorg', height: h.height, text: `A heavier branch won: ${dropped} ${dropped === 1 ? 'block' : 'blocks'} dropped` })
     }
     if (this.lastMode !== null && h.mode !== this.lastMode) {
-      this.log({ at: Date.now(), kind: 'switch', height: h.height, mode: h.mode, text: `Rules switched to ${ConsensusMode[h.mode]}` })
+      this.log({ at: Date.now(), kind: 'switch', height: h.height, mode: h.mode, text: `Rules switched to ${MODE_TITLES[h.mode]}` })
     }
     this.lastMode = h.mode
     this.log({ at: Date.now(), kind: 'block', height: h.height, who: h.proposer, mode: h.mode, text: `Block ${h.height}: ${tip.block.txs.length - 1} transactions` })
     const sw = tip.state.scheduledSwitch
     if (sw && !this.events.some((e) => e.kind === 'switch-scheduled' && e.height === sw.activateAt)) {
-      this.log({ at: Date.now(), kind: 'switch-scheduled', height: sw.activateAt, mode: sw.mode, text: `Switching to ${ConsensusMode[sw.mode]} at block ${sw.activateAt}` })
+      this.log({ at: Date.now(), kind: 'switch-scheduled', height: sw.activateAt, mode: sw.mode, text: `Switching to ${MODE_TITLES[sw.mode]} at block ${sw.activateAt}` })
     }
   }
 
@@ -89,7 +89,7 @@ export class Activity {
       } else if (from === addr) {
         if (b.type === TxType.Stake) out.push({ ...base, kind: 'staked', amount: b.amount.toString() })
         else if (b.type === TxType.Unstake) out.push({ ...base, kind: 'unstaked', amount: b.amount.toString() })
-        else if (b.type === TxType.ProposeConsensus) out.push({ ...base, kind: 'proposed', amount: '0', detail: `switch to ${ConsensusMode[b.mode]}` })
+        else if (b.type === TxType.ProposeConsensus) out.push({ ...base, kind: 'proposed', amount: '0', detail: `switch to ${MODE_TITLES[b.mode as ConsensusMode]}` })
         else if (b.type === TxType.Vote) out.push({ ...base, kind: 'voted', amount: '0', detail: b.approve ? 'yes' : 'no' })
       }
     }

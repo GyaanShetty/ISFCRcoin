@@ -116,13 +116,13 @@ async function mineOnce(): Promise<void> {
 }
 
 /** Proof of Stake: propose if the stake lottery picked us for the current round. */
-const posDone = new Set<string>()
+const posDone = new Set<number>() // heights: a second signature at one height would be slashed
 async function stakeOnce(): Promise<void> {
   const s = await get('/api/pos')
-  const slot = `${s.height}:${s.round}`
-  if (s.leader === key.address && Date.now() >= s.opensAt && !posDone.has(slot)) {
-    posDone.add(slot)
+  if (s.leader === key.address && Date.now() >= s.opensAt && !posDone.has(s.height)) {
+    posDone.add(s.height)
     const block = blockFromJSON((await get(`/api/template?proposer=${key.address}`)).block)
+    if (block.header.height !== s.height) return // someone's block landed first: our turn is over
     block.header = sealPosHeader(block.header, key.privateKey, key.publicKey)
     log(block.header.height, await post('/api/block', blockToJSON(block)), ' (proposed by stake)')
   }

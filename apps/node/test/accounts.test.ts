@@ -167,6 +167,17 @@ describe('dishonest miners', () => {
     expect(node.activity.recent()[0].kind).toBe('false')
   })
 
+  it('refuses a block from a fast clock without calling its maker a cheat', async () => {
+    const { node, call } = await setup({ OPEN_JOIN: '1' })
+    const b = blockFromJSON((await call('GET', `/api/template?proposer=${generateKeyPair().address}`)).body.block)
+    b.header.timestamp = Date.now() + 60_000
+    const r = await call('POST', '/api/block', blockToJSON(b))
+    expect(r.status).toBe(400)
+    expect(r.body.error).toMatch(/too far in the future/)
+    expect(node.chain.height).toBe(0)
+    expect((await call('GET', '/api/falseblocks')).body).toHaveLength(0)
+  })
+
   it('a student can build a chain of their own once the instructor allows it, and it wins only when heavier', async () => {
     const { node, call } = await setup({ OPEN_JOIN: '1' })
     const honest = generateKeyPair().address, cheat = generateKeyPair().address

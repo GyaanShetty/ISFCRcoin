@@ -12,13 +12,13 @@ import { LotteryService } from './vrf'
 import { RoundService } from './rounds'
 import { Activity } from './activity'
 import { type AddResult, type ChainNode, ChainStore, type TipChange } from './chain'
-import type { NodeConfig } from './config'
+import { type NodeConfig, devKeys } from './config'
 import { type FalseBlock, summarize, whyFalse } from './falseblocks'
 import { makeMailer } from './mailer'
 import { Mempool } from './mempool'
-import { Store, genesisFromJSON } from './store'
+import { Store, backupFile, genesisFromJSON } from './store'
 import { Students } from './students'
-import { TxGenerator, botKeys } from './txgen'
+import { TxGenerator, botKeys, oldBotKeys } from './txgen'
 import { BotMiner } from './botminer'
 
 const FAUCET_ALLOCATION = 200_000n * UNIT
@@ -53,12 +53,19 @@ export class IsfcrNode extends EventEmitter {
   readonly falseBlocks: FalseBlock[] = []
   private seenShares = new Set<string>()
   private replaying = false
+  private readonly ownKeys: Pick<NodeConfig, 'faucet' | 'instructor'>
+  private readonly unlimited: Set<Address>
 
   constructor(readonly config: NodeConfig) {
     super()
+    this.ownKeys = { faucet: config.faucet, instructor: config.instructor }
+    this.unlimited = new Set([config.faucet.address])
     this.store = new Store(config.dbPath)
-    this.students = new Students(this.store, config.emailLogins ? makeMailer(config.smtpUrl, config.mailFrom) : null, () => config.publicUrl ?? `http://localhost:${config.port}`, !config.emailLogins)
-    this.mempool = new Mempool(new Set([config.faucet.address]))
+    this.students = new Students(this.store, config.emailLogins ? makeMailer(config.smtpUrl, config.mailFrom) : null, () => config.publicUrl ?? `http://localhost:${config.port}`, !config.emailLogins, () => {
+      const g = this.chain.genesis
+      return [g.faucetAddress, g.instructorAddress, ...(g.nonVoters ?? [])]
+    })
+    this.mempool = new Mempool(this.unlimited)
     this.txgen = new TxGenerator(this, config.txgen.bots, config.txgen.intervalMs)
     this.botMiner = new BotMiner(this, Number(this.store.getMeta('botHashrate') ?? config.txgen.hashrate))
     const bots = () => (this.txgen.running ? this.txgen.bots() : [])
@@ -77,9 +84,10 @@ export class IsfcrNode extends EventEmitter {
     const stored = this.store.loadBlocks()
     if (!g.nonVoters && !this.config.followPeer) {
       // A chain from before bots were left out of votes: apply the rule from the next block on.
-      g = { ...g, nonVoters: this.botAddresses(g.chainId), nonVotersFrom: stored.reduce((h, b) => Math.max(h, b.height), 0) + 1 }
+      g = { ...g, nonVoters: oldBotKeys(g.chainId, this.config.txgen.bots).map((k) => k.address), nonVotersFrom: stored.reduce((h, b) => Math.max(h, b.height), 0) + 1 }
       this.store.setGenesis(g)
     }
+    this.useKeysOf(g)
     this.initChain(g)
     this.replaying = true
     for (const row of stored) {
@@ -99,8 +107,28 @@ export class IsfcrNode extends EventEmitter {
     if (this.txgen.running) this.botMiner.start()
   }
 
+  /**
+   * A chain belongs to the host keys in its genesis. One from before keys were private still runs
+   * on the public test keys; the next reset moves to this node's own.
+   */
+  private useKeysOf(g: GenesisConfig): void {
+    const dev = devKeys()
+    Object.assign(this.config, g.faucetAddress === dev.faucet.address ? dev : this.ownKeys)
+    this.unlimited.clear()
+    this.unlimited.add(this.config.faucet.address)
+    if (g.faucetAddress !== this.config.faucet.address && !this.config.followPeer) {
+      console.warn('[config] this chain was made with a different FAUCET_SEED, so its faucet and bots cannot pay out. Restore the old seeds, or reset the session')
+    }
+  }
+
+  /** The host keys of this chain are in the public code, so its coins aren't safe. */
+  get testKeys(): boolean {
+    const g = this.chain.genesis
+    return g.faucetAddress === devKeys().faucet.address || !!g.nonVoters?.includes(oldBotKeys(g.chainId, 1)[0].address)
+  }
+
   private botAddresses(chainId: string): Address[] {
-    return botKeys(chainId, this.config.txgen.bots).map((k) => k.address)
+    return botKeys(chainId, this.config.txgen.bots, this.config.faucet.privateKey).map((k) => k.address)
   }
 
   /** Instructor switch: all bot activity, and how fast the bots mine. Remembered across restarts. */
@@ -218,6 +246,7 @@ export class IsfcrNode extends EventEmitter {
 
   /** Remembers a refused block with the reasons. Old or unplaceable ones aren't worth showing. */
   recordFalse(block: Block, error: string): FalseBlock | null {
+    if (/^timestamp /.test(error)) return null // a slow phone or a wrong clock, not a trick
     const parent = this.chain.get(bytesToHex(block.header.prevHash))
     if (!parent || block.header.height !== parent.state.height + 1 || this.chain.height - parent.state.height > 40) return null
     const g = this.chain.genesis
@@ -393,9 +422,12 @@ export class IsfcrNode extends EventEmitter {
   /** Archives the leaderboard and starts a fresh chain. `genesis` is given when following a peer. */
   reset(genesis?: GenesisConfig): GenesisConfig {
     const old = this.chain.genesis
+    if (this.config.dbPath !== ':memory:') this.store.backup(backupFile(this.config.dbPath)) // a reset can't be undone from the page
     this.store.endSession(old.chainId, this.chain.height, this.leaderboard())
     const session = this.store.listSessions().length + 1
+    Object.assign(this.config, this.ownKeys)
     const g = genesis ?? this.newGenesis(session)
+    this.useKeysOf(g)
     this.store.setGenesis(g)
     this.mempool.clear()
     this.difficulty.clear()

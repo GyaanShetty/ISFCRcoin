@@ -3,11 +3,13 @@ import { ConsensusMode } from '@isfcr/core'
 import { api, type BlockSummary, type LotteryStatus, type PosStatus } from '../api'
 import { Big } from '../components/Big'
 import { Logo } from '../components/Logo'
+import { JoinQr } from '../components/JoinQr'
 import { ChainMap } from '../components/ChainMap'
 import { GameProjector } from '../components/GameProjector'
+import { VoteBoard } from '../components/Governance'
 import { EventFeed } from '../components/EventFeed'
 import { HOST_ATTESTED_MODES } from '@isfcr/core'
-import { compact, initials, modeName, shortAddr } from '../format'
+import { compact, initials, modeName, plural, shortAddr } from '../format'
 import { useLive } from '../live'
 
 const WINDOW = 30
@@ -39,6 +41,8 @@ export function Projector() {
     return () => clearInterval(t)
   }, [])
 
+  const [join, setJoin] = useState(false)
+
   const blocks = recent.filter((b) => b.height > 0)
   const counts = new Map<string, number>()
   for (const b of blocks) counts.set(b.proposer, (counts.get(b.proposer) ?? 0) + 1)
@@ -56,11 +60,16 @@ export function Projector() {
           <div className="muted row" style={{ gap: 8 }}><Logo size={22} /> ISFCRcoin testnet · {live.connected ? `${info?.clients ?? 0} connected` : 'offline'}</div>
           <h1 style={{ fontSize: 44, letterSpacing: '-0.04em' }}>Block <span style={{ color: 'var(--orange)' }}>#{info?.height ?? '…'}</span></h1>
         </div>
-        <button className="white" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}>Full screen</button>
-        <span className="status" style={{ fontSize: 20, padding: '12px 20px' }}><span className={`dot ${live.connected ? 'on' : ''}`} />{info ? modeName(info.mode) : '…'}</span>
+        <div className="row">
+          {info?.url && <button aria-expanded={join} onClick={() => setJoin(!join)}>{join ? 'Hide join code' : 'Show join code'}</button>}
+          <button className="white" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}>Full screen</button>
+          <span className="status" style={{ fontSize: 20, padding: '12px 20px' }}><span className={`dot ${live.connected ? 'on' : ''}`} />{info ? modeName(info.mode) : '…'}</span>
+        </div>
       </header>
+      {join && info?.url && <section className="card" style={{ marginBottom: 16 }}><JoinQr url={info.url} big /></section>}
       {info?.scheduledSwitch && <div className="banner switch" style={{ fontSize: 20, marginBottom: 16 }}>{info.oldRules ? 'Old rules: this node ignores the switch to' : 'Switching to'} <b>{modeName(info.scheduledSwitch.mode)}</b> at block {info.scheduledSwitch.activateAt}</div>}
 
+      <VoteBoard />
       {info && (HOST_ATTESTED_MODES as readonly number[]).includes(info.nextMode) && (
         <div style={{ marginBottom: 16 }}><GameProjector names={names} /></div>
       )}
@@ -93,7 +102,7 @@ export function Projector() {
         {info?.mode === ConsensusMode.VRFLottery ? (
         <section className="card">
           <h2>Lottery draw for #{lottery?.height ?? '…'}</h2>
-          <p className="hint">Lowest number wins. {lottery?.entries ?? 0} tickets entered: one per address.</p>
+          <p className="hint">Lowest number wins. {plural(lottery?.entries ?? 0, 'ticket')} entered: one per address.</p>
           <div className="list">
             {(lottery?.ranking ?? []).slice(0, 10).map((t, i) => (
               <div className="item" key={t.address}>

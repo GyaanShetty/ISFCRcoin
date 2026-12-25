@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 
@@ -24,17 +24,24 @@ export interface StudentRow {
   address: string | null
   emailed_at: number | null
   mail_error: string | null
+  /** 1 once the student has chosen their own password. */
+  own_password: number | null
+}
+
+export function backupFile(dbPath: string): string {
+  return join(dirname(dbPath), 'backups', `isfcr-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.sqlite`)
 }
 
 /** SQLite persistence: the current session's blocks, join codes, faucet claims, archived sessions. */
 export class Store {
   private db: DatabaseSyncType
 
-  constructor(path: string) {
+  constructor(readonly path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
     this.db = new DatabaseSync(path)
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 3000;
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS blocks (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT UNIQUE NOT NULL, height INTEGER NOT NULL, json TEXT NOT NULL);
@@ -62,11 +69,22 @@ export class Store {
         ALTER TABLE students_new RENAME TO students;
         COMMIT;`)
     }
-    try {
-      this.db.exec('ALTER TABLE join_codes ADD COLUMN name TEXT')
-    } catch {
-      // column already exists
+    for (const add of ['join_codes ADD COLUMN name TEXT', 'students ADD COLUMN own_password INTEGER']) {
+      try {
+        this.db.exec(`ALTER TABLE ${add}`)
+      } catch {
+        // column already exists
+      }
     }
+    // Password hashes and session tokens live here, so other users of this computer must not read it.
+    if (path !== ':memory:') for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600)
+  }
+
+  /** A complete copy, safe while the node is running. */
+  backup(to: string): void {
+    mkdirSync(dirname(to), { recursive: true })
+    this.db.prepare('VACUUM INTO ?').run(to)
+    chmodSync(to, 0o600)
   }
 
   setJoinName(code: string, name: string): void {
@@ -101,8 +119,13 @@ export class Store {
   }
 
   /** A new password also ends sessions opened with the old one. The faucet claim moves to the next session. */
+  /** The student's own choice. This browser stays signed in. */
+  setOwnPassword(username: string, salt: string, hash: string): void {
+    this.db.prepare('UPDATE students SET salt = ?, hash = ?, own_password = 1 WHERE username = ?').run(salt, hash, username)
+  }
+
   setPassword(username: string, salt: string, hash: string): void {
-    this.db.prepare('UPDATE students SET salt = ?, hash = ? WHERE username = ?').run(salt, hash, username)
+    this.db.prepare('UPDATE students SET salt = ?, hash = ?, own_password = NULL WHERE username = ?').run(salt, hash, username)
     const s = this.student(username)
     if (!s?.token) return
     const token = randomBytes(16).toString('hex')

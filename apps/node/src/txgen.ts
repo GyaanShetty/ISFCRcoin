@@ -1,4 +1,4 @@
-import { type KeyPair, TxType, UNIT, getAccount, keyPairFromPrivate, sha256, signTx, utf8ToBytes } from '@isfcr/core'
+import { type KeyPair, TxType, UNIT, bytesToHex, getAccount, keyPairFromPrivate, sha256, signTx, utf8ToBytes } from '@isfcr/core'
 import type { IsfcrNode } from './node'
 
 const BOT_FUNDING = 50n * UNIT
@@ -14,7 +14,13 @@ const BOT_LOW = 5n * UNIT
 const FAUCET_RESERVE = 50_000n * UNIT
 const TOPUP_BLOCKS = 10
 
-export function botKeys(chainId: string, count: number): KeyPair[] {
+/** Bot keys depend on the faucet's secret, so nobody outside this node can work them out and spend their coins. */
+export function botKeys(chainId: string, count: number, secret: Uint8Array): KeyPair[] {
+  return Array.from({ length: count }, (_, i) => keyPairFromPrivate(sha256(utf8ToBytes(`txgen:${bytesToHex(secret)}:${chainId}:${i}`))))
+}
+
+/** How bot keys were made at first: from the public chain id alone. Only for chains that already use them. */
+export function oldBotKeys(chainId: string, count: number): KeyPair[] {
   return Array.from({ length: count }, (_, i) => keyPairFromPrivate(sha256(utf8ToBytes(`txgen:${chainId}:${i}`))))
 }
 
@@ -37,7 +43,7 @@ export class TxGenerator {
   /** Only wallets the chain knows as bots, so none of them can ever count in a vote. */
   bots(): KeyPair[] {
     const g = this.node.chain.genesis
-    if (this.cache?.chainId !== g.chainId) this.cache = { chainId: g.chainId, keys: botKeys(g.chainId, this.botCount) }
+    if (this.cache?.chainId !== g.chainId) this.cache = { chainId: g.chainId, keys: [...botKeys(g.chainId, this.botCount, this.node.config.faucet.privateKey), ...oldBotKeys(g.chainId, this.botCount)] }
     return this.cache.keys.filter((k) => g.nonVoters?.includes(k.address))
   }
 

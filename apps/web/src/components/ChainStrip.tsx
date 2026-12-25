@@ -35,7 +35,7 @@ export function ChainStrip() {
           )
         })}
       </div>
-      <p className="hint" style={{ margin: '10px 0 0' }}>Each block stores the one before it's hash. That link is the chain.</p>
+      <p className="hint" style={{ margin: '10px 0 0' }}>Each block stores the hash of the block before it. That link is the chain.</p>
     </section>
   )
 }

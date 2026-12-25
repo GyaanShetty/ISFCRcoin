@@ -16,7 +16,7 @@ import type { IsfcrNode } from './node'
 import type { Peer } from './gossip'
 import { genesisToJSON } from './store'
 
-type WS = { send(data: string): void; readyState: number; close(code?: number, reason?: string): void; on(ev: string, fn: () => void): void }
+type WS = { send(data: string): void; readyState: number; bufferedAmount: number; ping(): void; terminate(): void; close(code?: number, reason?: string): void; on(ev: string, fn: () => void): void }
 
 function blockSummary(n: ChainNode) {
   const h = n.block.header
@@ -35,12 +35,30 @@ function blockSummary(n: ChainNode) {
 }
 
 const MAX_WS_CLIENTS = 1000
+/** A client this far behind (a phone that left the room) is dropped; the app reconnects by itself. */
+const MAX_WS_BACKLOG = 4 << 20
+
+/**
+ * Only our own scripts run. Inline styles are used throughout the app, and connections to other
+ * addresses are needed to show a second node beside this one in the hard-fork demo.
+ */
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  "font-src 'self' data:", "connect-src 'self' http: https: ws: wss:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'self'",
+].join('; ')
+
+/** A whole number within bounds, or the fallback when the query says something else. */
+const int = (v: unknown, fallback: number, min: number, max: number) => {
+  const n = Number(v ?? NaN)
+  return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
 
 export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: 1 << 20, trustProxy: node.config.trustProxy })
   await app.register(cors, { origin: node.config.corsOrigins.length ? node.config.corsOrigins : true })
 
   app.addHook('onSend', async (_req, reply) => {
+    reply.header('Content-Security-Policy', CSP)
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('X-Frame-Options', 'SAMEORIGIN')
     reply.header('Referrer-Policy', 'no-referrer')
@@ -50,19 +68,22 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   const limiter = new RateLimiter()
   app.addHook('onRequest', async (req, reply) => {
     if (req.method !== 'POST' || !req.url.startsWith('/api/')) return
-    const joinLike = req.url.startsWith('/api/join') || req.url.startsWith('/api/login') || req.url.startsWith('/api/faucet')
+    const joinLike = req.url.startsWith('/api/join') || req.url.startsWith('/api/login') || req.url.startsWith('/api/password') || req.url.startsWith('/api/faucet')
     const ok = joinLike
       ? limiter.allow(`join:${req.ip}`, node.config.rateJoinPerMin, 60_000)
       : limiter.allow(`write:${req.ip}`, node.config.rateWritePerMin, 60_000)
     if (!ok) return reply.code(429).send({ error: 'too many requests, slow down' })
   })
-  await app.register(websocket)
+  await app.register(websocket, { options: { maxPayload: 1024 } }) // browsers only listen
 
   // ---- live feed ----
   const clients = new Set<WS>()
   const broadcast = (msg: unknown) => {
     const data = JSON.stringify(msg)
-    for (const c of clients) if (c.readyState === 1) c.send(data)
+    for (const c of clients) {
+      if (c.bufferedAmount > MAX_WS_BACKLOG) c.terminate()
+      else if (c.readyState === 1) c.send(data)
+    }
   }
   const info = () => {
     const s = node.chain.tip.state
@@ -86,6 +107,8 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
       openJoin: node.config.openJoin,
       login: node.config.login,
       dishonest: node.dishonest,
+      /** What students type to open the app. */
+      url: node.config.publicUrl ?? null,
       txgen: node.txgen.running,
       peers: peers.map((p) => ({ url: p.baseUrl, connected: p.connected })),
       clients: clients.size,
@@ -110,15 +133,30 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   node.on('settings', () => broadcast({ type: 'info', info: info() }))
   node.on('event', (e: unknown) => broadcast({ type: 'event', event: e }))
 
+  // Phones that lose Wi-Fi never say goodbye, so ask now and then who is still there.
+  const alive = new WeakSet<WS>()
+  const heartbeat = setInterval(() => {
+    for (const c of clients) {
+      if (!alive.has(c)) { c.terminate(); continue }
+      alive.delete(c)
+      c.ping()
+    }
+  }, 30_000)
+  heartbeat.unref()
+  app.addHook('onClose', async () => clearInterval(heartbeat))
+
   app.get('/ws', { websocket: true }, (socket: WS) => {
     if (clients.size >= MAX_WS_CLIENTS) { socket.close(1013, 'server full'); return }
     clients.add(socket)
+    alive.add(socket)
+    socket.on('pong', () => alive.add(socket))
+    socket.on('error', () => socket.terminate())
     socket.send(JSON.stringify({ type: 'hello', info: info() }))
     socket.on('close', () => clients.delete(socket))
   })
 
   // ---- errors ----
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err: Error, _req, reply) => {
     if (err instanceof ValidationError || (err as any).name === 'ValidationError') {
       return reply.code(400).send({ error: err.message })
     }
@@ -151,15 +189,16 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   app.get('/api/genesis', async () => genesisToJSON(node.chain.genesis))
 
   app.get('/api/chain', async (req: FastifyRequest<{ Querystring: { from?: string; limit?: string } }>) => {
-    const limit = Math.min(200, Number(req.query.limit ?? 50))
+    const limit = int(req.query.limit, 50, 1, 200)
     const to = node.chain.height
-    const from = req.query.from !== undefined ? Number(req.query.from) : Math.max(0, to - limit + 1)
+    const from = int(req.query.from, Math.max(0, to - limit + 1), 0, to)
     return node.chain.range(from, Math.min(to, from + limit - 1)).map(blockSummary)
   })
 
   /** Every known block including side branches, for the fork-tree view. */
   app.get('/api/tree', async (req: FastifyRequest<{ Querystring: { since?: string } }>) => {
-    const since = Number(req.query.since ?? Math.max(0, node.chain.height - 50))
+    // Capped, so one request can't ask for a very long chain in full.
+    const since = int(req.query.since, Math.max(0, node.chain.height - 50), Math.max(0, node.chain.height - 3000), node.chain.height)
     return node.chain.allNodes()
       .filter((n) => n.state.height >= since)
       .map((n) => ({ ...blockSummary(n), main: node.chain.isMain(n.hash) }))
@@ -180,7 +219,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     node.balanceOf(requireAddress(req.params.addr)))
 
   app.get('/api/mempool', async (req: FastifyRequest<{ Querystring: { limit?: string } }>) => {
-    const entries = node.mempool.list(Math.min(1000, Number(req.query.limit ?? 200)))
+    const entries = node.mempool.list(int(req.query.limit, 200, 1, 1000))
     return { size: node.mempool.size, txs: entries.map((e) => ({ id: e.id, sender: e.sender, receivedAt: e.receivedAt, tx: txToJSON(e.tx) })) }
   })
 
@@ -199,7 +238,9 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     const ids = req.query.txs ? req.query.txs.split(',').filter(Boolean) : undefined
     // Building on an older block is how a student starts a competing chain.
     if (req.query.parent && !node.dishonest) throw bad('building your own chain is switched off')
-    const t = node.template(proposer, ids, Date.now(), req.query.parent || undefined)
+    const now = Date.now()
+    const make = () => node.template(proposer, ids, now, req.query.parent || undefined)
+    const t = node.pos.nextIsPos() && !ids && !req.query.parent ? node.pos.oncePerTurn(proposer, now, make) : make()
     return { block: blockToJSON(t.block), reward: t.reward.toString(), fees: t.fees.toString() }
   })
 
@@ -340,6 +381,10 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     limiter.clear(lock)
     return r
   })
+  app.post('/api/password', async (req: FastifyRequest) => {
+    await node.students.changePassword(String(req.headers['x-session'] ?? ''), String(((req.body ?? {}) as Record<string, any>).password ?? ''))
+    return { ok: true }
+  })
   /** Is this browser still signed in? */
   app.get('/api/session', async (req) => {
     const s = node.students.byToken(String(req.headers['x-session'] ?? ''))
@@ -371,7 +416,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, any>
 
   app.post('/api/admin/joincodes', { preHandler: admin }, async (req: FastifyRequest) =>
-    ({ codes: node.createJoinCodes(Math.min(500, Number(body(req).count ?? 10))) }))
+    ({ codes: node.createJoinCodes(int(body(req).count, 10, 1, 500)) }))
   app.post('/api/admin/roster', { preHandler: admin }, async (req: FastifyRequest) => {
     const ids = body(req).ids
     const list = Array.isArray(ids) ? ids : String(ids ?? '').split(/[\s,;]+/)
@@ -411,7 +456,7 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     const qs = ((req.body ?? {}) as Record<string, any>).questions
     if (!Array.isArray(qs)) throw bad('questions must be a list')
     for (const q of qs) {
-      if (typeof q.text !== 'string' || !Array.isArray(q.choices) || q.choices.length < 2 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) {
+      if (typeof q?.text !== 'string' || !Array.isArray(q.choices) || q.choices.length < 2 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) {
         throw bad('each question needs text, at least two choices and the index of the right one')
       }
     }
@@ -424,6 +469,11 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
     bots: { on: node.txgen.running, count: node.txgen.bots().length, hashrate: node.botMiner.hashrate, mining: node.botMiner.mining },
     openJoin: node.config.openJoin,
     login: node.config.login,
+    /** For the instructor's check before class. */
+    testKeys: node.testKeys,
+    weakToken: node.config.adminToken.length < 12,
+    simplePasswords: node.students.simple,
+    students: node.students.list().length,
     dishonest: node.dishonest,
     joinCodes: node.store.listJoinCodes().length,
     sessions: node.store.listSessions().length,
@@ -432,7 +482,13 @@ export async function buildApi(node: IsfcrNode, peers: Peer[] = []): Promise<Fas
   // ---- static web client ----
   const dist = node.config.webDist && resolve(node.config.webDist)
   if (dist && existsSync(dist)) {
-    await app.register(fastifyStatic, { root: dist })
+    await app.register(fastifyStatic, {
+      root: dist,
+      preCompressed: true,
+      cacheControl: false,
+      // Built files have their contents in their names; everything else must be checked for a new version.
+      setHeaders: (res, path) => { res.header('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache') },
+    })
     app.setNotFoundHandler((req, reply) =>
       req.url.startsWith('/api') ? reply.code(404).send({ error: 'not found' }) : reply.sendFile('index.html'))
   }

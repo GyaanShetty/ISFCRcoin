@@ -26,7 +26,9 @@ export class Students {
 
   constructor(private store: Store, private mailer: Mailer | null, private publicUrl: () => string,
     /** Passwords equal usernames, and no email is needed. */
-    readonly simple = false) {}
+    readonly simple = false,
+    /** Wallets that belong to the host or the bots. No student may sign in as one. */
+    private reserved: () => Address[] = () => []) {}
 
   get mailReady(): boolean { return !!this.mailer }
 
@@ -61,7 +63,7 @@ export class Students {
 
   list() {
     return this.store.listStudents().map((s) => ({
-      username: s.username, name: s.name, email: s.email, ready: !!s.hash, joined: !!s.address, emailedAt: s.emailed_at, mailError: s.mail_error,
+      username: s.username, name: s.name, email: s.email, ready: !!s.hash, joined: !!s.address, ownPassword: !!s.own_password, emailedAt: s.emailed_at, mailError: s.mail_error,
     }))
   }
 
@@ -117,9 +119,10 @@ export class Students {
     const s = this.store.student(rawUser.trim().toLowerCase())
     // Hash even for unknown usernames, so timing doesn't reveal who is on the list.
     // Usernames ignore capitals, so a password that equals one does too.
-    if (this.simple) password = password.trim().toLowerCase()
+    if (this.simple && password.trim().toLowerCase() === s?.username) password = s.username
     const got = await kdf(password.slice(0, 200), s?.salt ? Buffer.from(s.salt, 'hex') : DUMMY_SALT, 32)
     if (!s?.hash || !timingSafeEqual(got, Buffer.from(s.hash, 'hex'))) throw new LoginError('wrong username or password', 401)
+    if (this.reserved().includes(address)) throw new LoginError('this wallet is not a student wallet', 403)
     if (s.address && s.address !== address) throw new LoginError('your wallet is on another device', 409)
     if (!s.address) {
       if (this.store.studentByAddress(address)) throw new LoginError('this wallet belongs to another student', 409)
@@ -128,6 +131,16 @@ export class Students {
     const token = s.token ?? randomBytes(16).toString('hex')
     if (!s.token) this.store.setStudentToken(s.username, token)
     return { token, name: s.name, username: s.username }
+  }
+
+  /** A password the student chose, known to nobody else. */
+  async changePassword(token: string, password: string): Promise<void> {
+    const s = this.byToken(token)
+    if (!s) throw new LoginError('sign in first', 401)
+    if (password.length < 8 || password.length > 200) throw new ValidationError('use at least 8 characters')
+    if (password.trim().toLowerCase() === s.username) throw new ValidationError('pick something other than your username')
+    const salt = randomBytes(16)
+    this.store.setOwnPassword(s.username, salt.toString('hex'), (await kdf(password, salt, 32)).toString('hex'))
   }
 
   byToken(token: string): StudentRow | undefined {

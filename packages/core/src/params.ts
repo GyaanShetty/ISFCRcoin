@@ -26,6 +26,19 @@ export enum ConsensusMode {
   PoET = 8,
 }
 
+/** What people see. The enum names above are for code and the wire format. */
+export const MODE_TITLES: Record<ConsensusMode, string> = {
+  [ConsensusMode.GlobalPoW]: 'Global PoW',
+  [ConsensusMode.DynamicPoW]: 'Dynamic PoW',
+  [ConsensusMode.PoS]: 'Proof of Stake',
+  [ConsensusMode.VRFLottery]: 'VRF Lottery',
+  [ConsensusMode.PoK]: 'Proof of Knowledge',
+  [ConsensusMode.QtV]: 'Quiz-to-Vote',
+  [ConsensusMode.PoP]: 'Proof of Presence',
+  [ConsensusMode.PoV]: 'Peer Vouching',
+  [ConsensusMode.PoET]: 'PoET',
+}
+
 export function blockReward(height: number): bigint {
   const halvings = Math.floor(height / PARAMS.HALVING_INTERVAL)
   return halvings >= 64 ? 0n : PARAMS.BLOCK_REWARD >> BigInt(halvings)

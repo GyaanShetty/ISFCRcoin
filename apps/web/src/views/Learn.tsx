@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ConsensusMode, TxType, blockFromJSON, bytesToHex, computeMerkleRoot } from '@isfcr/core'
 import { api, type MempoolEntry } from '../api'
 import { MerkleTree } from '../components/MerkleTree'
-import { coins, isfcr, short, shortAddr } from '../format'
+import { coins, isfcr, modeName, short, shortAddr } from '../format'
 import { useLive } from '../live'
 import { miner, useMiner } from '../miner'
 import { Explorer, TamperLab } from './Explorer'
@@ -88,7 +88,7 @@ function describe(tx: any): string {
   const b = tx.body
   switch (b.type) {
     case TxType.Transfer: return `${isfcr(b.amount)} → ${shortAddr(b.to)}`
-    case TxType.ProposeConsensus: return `Switch to ${ConsensusMode[b.mode]}`
+    case TxType.ProposeConsensus: return `Switch to ${modeName(b.mode)}`
     default: return TxType[b.type] ?? 'tx'
   }
 }

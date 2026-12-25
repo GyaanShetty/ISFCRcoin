@@ -1,9 +1,9 @@
-import { ConsensusMode, formatISFCR } from '@isfcr/core'
+import { type ConsensusMode, MODE_TITLES, formatISFCR } from '@isfcr/core'
 
 export const isfcr = (units: string | bigint) => `${formatISFCR(BigInt(units))} ISFCR`
 export const short = (hex: string, n = 6) => (hex.length > n * 2 + 1 ? `${hex.slice(0, n)}…${hex.slice(-n)}` : hex)
 export const shortAddr = (a: string) => `isfcr1${a.slice(6, 12)}…${a.slice(-4)}`
-export const modeName = (m: number) => ConsensusMode[m] ?? `mode ${m}`
+export const modeName = (m: number) => MODE_TITLES[m as ConsensusMode] ?? `mode ${m}`
 export function ago(ts: number): string {
   const s = Math.max(0, Math.round((Date.now() - ts) / 1000))
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`
@@ -30,7 +30,13 @@ export function compact(n: number): [string, string] {
 export function coins(units: string | bigint): string {
   const s = formatISFCR(BigInt(units))
   const [w, f] = s.split('.')
-  return f ? `${w}.${f.slice(0, 2)}` : w
+  const short = f?.slice(0, 2).replace(/0+$/, '')
+  return short ? `${w}.${short}` : w
 }
 
+/** At most 2 decimals, without trailing ones: 100 stays "100", 116.80 becomes "116.8". */
+export const twoPlaces = (n: number) => String(Number(n.toFixed(2)))
+
 export const initials = (name: string) => name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?'
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

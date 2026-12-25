@@ -1,0 +1,109 @@
+[
+ {
+  "id": "a01",
+  "clip": "card",
+  "layout": "card",
+  "head": "Instructor guide",
+  "say": "This is the instructor's guide to ISFCR coin. In a few minutes, you'll know how to start it, run a class, and show it all on the projector.",
+  "sub": "Set up, run, show, finish"
+ },
+ {
+  "id": "a02",
+  "clip": "term",
+  "layout": "laptop",
+  "head": "Start it",
+  "say": "On your laptop, open the project folder and run n p m start. The first time, it makes private keys and an instructor password, shows you the password once, and saves it in a file that stays on your laptop."
+ },
+ {
+  "id": "a03",
+  "clip": "a_ready",
+  "layout": "laptop",
+  "head": "Check you are ready",
+  "say": "Open the instructor page and sign in. The ready for class card checks the setup for you. Green means good. An open circle is something to know about, with a plain explanation beside it."
+ },
+ {
+  "id": "a04",
+  "clip": "a_students",
+  "layout": "laptop",
+  "head": "Add your students",
+  "say": "Paste your students, one per line. Each one gets a login straight away, with a password that matches the username. If someone loses their phone, press lost device, and they can sign in again on a new one."
+ },
+ {
+  "id": "a05",
+  "clip": "a_bots",
+  "layout": "laptop",
+  "head": "Let the bots warm it up",
+  "say": "Before anyone arrives, bots mine blocks and send payments, so the network is already alive. You can change how fast they mine, or turn them off. Bots never vote, and their coins never count in a vote."
+ },
+ {
+  "id": "a06",
+  "clip": "p_join",
+  "layout": "laptop",
+  "head": "Get everyone in",
+  "say": "Open the projector page on the big screen, and press show join code. Students on the same Wi-Fi scan it, and sign in."
+ },
+ {
+  "id": "a07",
+  "clip": "p_chain",
+  "layout": "laptop",
+  "head": "Watch the live chain",
+  "say": "Every block shows up here, with the name of whoever made it. Press by person, and each student gets a row of their own, so you can see who is making the chain."
+ },
+ {
+  "id": "a08",
+  "clip": "p_dropped",
+  "layout": "laptop",
+  "head": "Show a dropped chain",
+  "say": "Real forks come and go quickly, so there are examples you can play at any time. Here, one student is cut off and builds a small chain alone. When they reconnect, the heavier chain wins, and the small one is dropped."
+ },
+ {
+  "id": "a09",
+  "clip": "p_hardfork",
+  "layout": "laptop",
+  "head": "Show a hard fork",
+  "say": "In a hard fork, some computers refuse the new rules. Both sides keep building, each on its own chain, and they never join again."
+ },
+ {
+  "id": "a10",
+  "clip": "a_switch",
+  "layout": "laptop",
+  "head": "Switch the consensus",
+  "say": "To change how blocks are made, press a mode. The switch goes into a block of its own, and starts three blocks later, at the same block for everyone. Old blocks keep the rules they were made under, so the history stays valid."
+ },
+ {
+  "id": "a11",
+  "clip": "p_vote",
+  "layout": "laptop",
+  "head": "Or let the class decide",
+  "say": "Or let the class decide. When a student proposes a switch, the vote appears on the projector, and the bar fills as votes land in blocks. It passes when yes holds half of the class's coins."
+ },
+ {
+  "id": "a12",
+  "clip": "p_cheat",
+  "layout": "laptop",
+  "head": "Let them attack it",
+  "say": "Turn on dishonest miners, and students can upload false blocks. Each one appears in red, with the reason it was refused. The honest chain carries on."
+ },
+ {
+  "id": "a13",
+  "clip": "a_quiz",
+  "layout": "laptop",
+  "head": "Write your own quiz",
+  "say": "For the quiz modes, write your own questions in plain text. Put a star beside the right answer. That's all it needs."
+ },
+ {
+  "id": "a14",
+  "clip": "a_reset",
+  "layout": "laptop",
+  "head": "Finish and start again",
+  "say": "When you're done, press reset session. It saves a backup of the old chain first, and then starts a new one. Your students keep their logins."
+ },
+ {
+  "id": "a15",
+  "clip": "card",
+  "layout": "card",
+  "head": "Ready for class",
+  "say": "That's everything. Start it, add your students, put up the code, and let the class build the chain.",
+  "sub": "npm start"
+ }
+]

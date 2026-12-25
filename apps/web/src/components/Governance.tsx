@@ -49,6 +49,7 @@ export function VoteCard() {
   const { key } = useWallet()
   const { list, names } = useProposals()
   const [msg, setMsg] = useState('')
+  const [sent, setSent] = useState('')
   const live = useLive()
   const p = list.find((x) => x.open && !x.byInstructor)
   if (!p || !key) return null
@@ -57,6 +58,7 @@ export function VoteCard() {
   const vote = async (approve: boolean) => {
     try {
       await sendGov({ type: TxType.Vote, proposalId: p.id, approve })
+      setSent(p.id)
       setMsg('Vote sent. It counts once the next block is in.')
     } catch (e) {
       setMsg((e as Error).message)
@@ -67,18 +69,42 @@ export function VoteCard() {
     {!voted && <Tip id={`vote-${p.id}`}>The class is voting on a rule change. Your vote counts in proportion to the coins you hold.</Tip>}
     <section className="tile paper" style={{ minHeight: 0 }}>
       <span className="label">Class vote · {left} block{left === 1 ? '' : 's'} left</span>
-      <h2 style={{ margin: '8px 0 0' }}>Switch to {p.modeName}?</h2>
+      <h2 style={{ margin: '8px 0 0' }}>Switch to {modeName(p.mode)}?</h2>
       <span className="foot">Proposed by {p.proposer === key.address ? 'you' : names[p.proposer] ?? shortAddr(p.proposer)}. Your vote weighs as much as the coins you hold.</span>
       <Tally p={p} />
-      {voted ? <p className="foot" style={{ marginBottom: 0 }}>You voted</p> : (
+      {voted ? <p className="foot" style={{ marginBottom: 0 }}>You voted</p> : sent !== p.id && (
         <div className="grid2" style={{ marginTop: 12 }}>
           <button className="primary" onClick={() => vote(true)}>Yes</button>
           <button onClick={() => vote(false)} style={{ background: '#d9d9de', color: 'var(--paper-ink)' }}>No</button>
         </div>
       )}
-      {msg && <p className="foot" style={{ marginBottom: 0 }}>{msg}</p>}
+      {msg && !voted && <p className="foot" style={{ marginBottom: 0 }}>{msg}</p>}
     </section>
     </>
+  )
+}
+
+/** Projector: the open class vote, big enough to read from the back row. */
+export function VoteBoard() {
+  const live = useLive()
+  const { list, names } = useProposals()
+  const p = list.find((x) => x.open && !x.byInstructor)
+  if (!p) return null
+  const left = p.activateAt - (live.info?.height ?? 0) - 1
+  const name = (a: string) => names[a] ?? shortAddr(a)
+  return (
+    <section className="card vote-board" style={{ marginBottom: 16 }}>
+      <div className="row between">
+        <h2>Class vote: switch to {modeName(p.mode)}?</h2>
+        <span className="chip">{left} block{left === 1 ? '' : 's'} left</span>
+      </div>
+      <p className="hint">Proposed by {name(p.proposer)}. A vote weighs as much as the coins behind it. Yes needs half of the class's coins, and bots don't count.</p>
+      <Tally p={p} />
+      <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+        {p.votesFor.map((a) => <span key={a} className="chip">{name(a)}: yes</span>)}
+        {p.votesAgainst.map((a) => <span key={a} className="chip">{name(a)}: no</span>)}
+      </div>
+    </section>
   )
 }
 
@@ -122,7 +148,7 @@ export function GovernancePage() {
           {list.map((p) => (
             <div key={p.id} className="item" style={{ display: 'block' }}>
               <div className="row between">
-                <span className="t">{p.modeName} at #{p.activateAt}</span>
+                <span className="t">{modeName(p.mode)} at #{p.activateAt}</span>
                 <span className={`chip ${p.passed ? 'ok' : p.open ? '' : 'bad'}`}>{p.passed ? 'passed' : p.open ? 'voting' : 'failed'}</span>
               </div>
               <div className="s">{p.byInstructor ? 'Instructor decision' : `by ${names[p.proposer] ?? shortAddr(p.proposer)}`}</div>

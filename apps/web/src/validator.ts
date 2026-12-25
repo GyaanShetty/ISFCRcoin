@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { ConsensusMode, blockFromJSON, blockToJSON, bytesToHex, hexToBytes, sealPosHeader, signAttestation } from '@isfcr/core'
 import { api, type PosStatus } from './api'
 import { getLive, subscribeLive } from './live'
+import { signOnce } from './signonce'
 import { getWallet } from './wallet'
 
 /**
@@ -33,11 +34,14 @@ const posNow = () => {
   return info?.mode === ConsensusMode.PoS || info?.scheduledSwitch?.mode === ConsensusMode.PoS
 }
 
-async function signedTemplate(address: string) {
+/** Our signed block for this height, or null if someone's block landed first and the turn is over. */
+async function signedTemplate(address: string, height: number) {
   const key = getWallet().key!
   const block = blockFromJSON((await api.template(address)).block)
-  block.header = sealPosHeader(block.header, key.privateKey, key.publicKey)
-  return blockToJSON(block)
+  if (block.header.height !== height) return null
+  const chainId = getLive().info!.chainId
+  return signOnce(localStorage, { chainId, address, height }, () =>
+    blockToJSON({ ...block, header: sealPosHeader(block.header, key.privateKey, key.publicKey) }))
 }
 
 /** Two different signed blocks for the same slot, built from one template before either is sent. */
@@ -66,7 +70,9 @@ async function poll() {
         set({ cheatResult: `You signed two blocks for #${s.height} (A: ${a.status}, B: ${b.status}). Watch what happens to your stake…` })
         return
       }
-      const res = await api.submitBlock(await signedTemplate(key.address))
+      const mine = await signedTemplate(key.address, s.height)
+      if (!mine) return
+      const res = await api.submitBlock(mine)
       set({ proposed: [{ height: s.height, status: res.status }, ...state.proposed].slice(0, 10) })
     }
   } catch (e) {

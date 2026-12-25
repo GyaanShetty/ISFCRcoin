@@ -4,12 +4,14 @@ import { modeName } from '../format'
 import { useLive } from '../live'
 import { Students } from '../components/Students'
 import { readPeer, writePeer } from '../peer'
+import { JoinQr } from '../components/JoinQr'
+import { parseQuestions } from '../questions'
 
 const KEY = 'isfcr.admin.v1'
 const read = () => { try { return localStorage.getItem(KEY) ?? '' } catch { return '' } }
 const write = (t: string) => { try { localStorage.setItem(KEY, t) } catch { /* private mode */ } }
 
-interface Status { bots: { on: boolean; count: number; hashrate: number; mining: boolean }; openJoin: boolean; login: string; dishonest: boolean; joinCodes: number; sessions: number }
+interface Status { bots: { on: boolean; count: number; hashrate: number; mining: boolean }; openJoin: boolean; login: string; dishonest: boolean; testKeys: boolean; weakToken: boolean; simplePasswords: boolean; students: number; joinCodes: number; sessions: number }
 
 /** Hashes per second for all bots together. One student laptop does roughly 200,000. */
 const BOT_SPEEDS: [string, number][] = [['None', 0], ['Slow', 50_000], ['Normal', 150_000], ['Fast', 500_000]]
@@ -37,11 +39,12 @@ export function Admin() {
       <div className="admin">
         <h1>Instructor</h1>
         <section className="card stack" style={{ maxWidth: 420 }}>
-          <label className="field"><span>Admin token</span>
+          <label className="field"><span>Instructor password</span>
             <input type="password" value={token} onChange={(e) => setToken(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && check()} />
           </label>
           <button className="primary" onClick={() => check()} disabled={!token}>Sign in</button>
-          {error && <div className="error">{error}</div>}
+          <p className="hint" style={{ margin: 0 }}>It was shown in the terminal when the node first started, and is saved in <span className="mono">apps/node/data/secrets.json</span>.</p>
+          {error && <div className="error" role="alert">{/token/.test(error) ? 'That password is not right.' : error}</div>}
         </section>
       </div>
     )
@@ -53,6 +56,7 @@ export function Admin() {
         <a href="#/projector"><button className="white">Open projector</button></a>
       </div>
       <div className="admin-grid">
+        <Ready status={status} />
         <Consensus token={token} />
         <Session token={token} status={status} refresh={() => check()} />
         <ForkDemo />
@@ -60,6 +64,51 @@ export function Admin() {
         {status.login === 'accounts' ? <Students token={token} /> : <JoinCodes token={token} openJoin={status.openJoin} />}
       </div>
     </div>
+  )
+}
+
+/** What to look at before students arrive. Red items matter, the others are choices. */
+function Ready({ status }: { status: Status }) {
+  const live = useLive()
+  const accounts = status.login === 'accounts'
+  const items: { state: 'ok' | 'fix' | 'note'; text: string; hint?: string }[] = [
+    status.testKeys
+      ? { state: 'fix', text: 'This chain uses public test keys', hint: 'Anyone could spend the faucet. Press Reset session below to start a safe one.' }
+      : { state: 'ok', text: 'Host keys are private' },
+    status.weakToken
+      ? { state: 'fix', text: 'The instructor password is too short', hint: 'Set ADMIN_TOKEN to 12 characters or more, then restart the node.' }
+      : { state: 'ok', text: 'Instructor password is strong' },
+    ...(accounts ? [status.students
+      ? { state: 'ok' as const, text: `${status.students} ${status.students === 1 ? 'student' : 'students'} on the list` }
+      : { state: 'fix' as const, text: 'No students on the list yet', hint: 'Add them at the bottom of this page.' }] : []),
+    status.openJoin
+      ? { state: 'note', text: 'Anyone can join with any name', hint: 'Fine for a demo. Leave out OPEN_JOIN for a real class.' }
+      : { state: 'ok', text: accounts ? 'Only listed students can join' : 'Joining needs a code' },
+    ...(accounts && status.simplePasswords ? [{ state: 'note' as const, text: 'First passwords match usernames', hint: 'Easy to hand out, easy to guess. Ask students to change theirs from the account menu.' }] : []),
+    location.protocol === 'https:'
+      ? { state: 'ok', text: 'Connection is encrypted' }
+      : { state: 'note', text: 'Connection is not encrypted', hint: 'Fine on Wi-Fi you trust. Use HTTPS anywhere else.' },
+    status.bots.on
+      ? { state: 'ok', text: 'Bots are keeping the network alive' }
+      : { state: 'note', text: 'Bots are off', hint: 'Nothing happens until students mine.' },
+    ...(status.dishonest ? [{ state: 'note' as const, text: 'Cheating is allowed', hint: 'Turn off Dishonest miners unless today is about attacks.' }] : []),
+  ]
+  const fix = items.filter((i) => i.state === 'fix').length
+  return (
+    <section className="card admin-wide ready">
+      <div className="stack">
+        <h3>{fix ? `${fix} ${fix === 1 ? 'thing' : 'things'} to fix before class` : 'Ready for class'}</h3>
+        <ul className="ready-list">
+          {items.map((i) => (
+            <li key={i.text} className={i.state}>
+              <span className="ready-mark" aria-label={{ ok: 'Good', fix: 'Fix this', note: 'Note' }[i.state]} />
+              <div><b>{i.text}</b>{i.hint && <span className="hint">{i.hint}</span>}</div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {live.info?.url && <JoinQr url={live.info.url} />}
+    </section>
   )
 }
 
@@ -165,12 +214,12 @@ function Questions({ token }: { token: string }) {
   return (
     <section className="card stack">
       <h3>Quiz questions</h3>
-      <p className="hint" style={{ margin: 0 }}>Used by Proof of Knowledge and Quiz-to-Vote. Paste a JSON list, one question per item, with the index of the right choice.</p>
-      <textarea rows={6} className="mono" value={text} onChange={(e) => setText(e.target.value)}
-        placeholder={'[{ "text": "What links blocks together?", "choices": ["Hashes", "Names"], "answer": 0 }]'} />
+      <p className="hint" style={{ margin: 0 }}>Used by Proof of Knowledge and Quiz-to-Vote. Write a question, then one choice per line with a star before the right one. Leave an empty line between questions.</p>
+      <textarea rows={7} aria-label="Quiz questions" value={text} onChange={(e) => setText(e.target.value)}
+        placeholder={'What links blocks together?\n* Hashes\nNames\n\nWho can move your coins?\nThe instructor\n* Whoever has your key'} />
       <div className="grid2">
         <button className="primary" disabled={!text.trim()} onClick={() => {
-          try { upload(JSON.parse(text)) } catch { setMsg('That isn’t valid JSON.') }
+          try { upload(parseQuestions(text)) } catch (e) { setMsg((e as Error).message) }
         }}>Load questions</button>
         <button onClick={() => upload([])}>Use built-in</button>
       </div>

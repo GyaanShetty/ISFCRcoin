@@ -1,3 +1,4 @@
+from pathlib import Path
 from reportlab.lib.pagesizes import A4
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -25,16 +26,16 @@ p('To observe, measure and compare how different consensus mechanisms (Proof of 
 h('2. Learning outcomes')
 ul(['Explain how a block is built, hashed, signed and validated.','Measure block time, difficulty and reward share under each consensus mode.','Explain fork choice (heaviest chain) and observe a reorg returning transactions to the mempool.','Explain how a governance proposal schedules a rule change at a future height.','Distinguish a soft rules switch from a hard fork caused by nodes running old rules.'])
 h('3. Requirements')
-ul(['Instructor laptop running the ISFCRcoin seed node (Node.js 22+).','Every student: a phone or laptop with a modern browser, on the same Wi-Fi as the seed node.','Projector showing the Projector view.','This sheet (printed or digital) for observations.'])
+ul(['Instructor laptop running the ISFCRcoin seed node (Node.js 22+).','Every student: a phone or laptop with a modern browser, on the same Wi-Fi as the seed node, and the username given by the instructor.','Projector showing the Projector view.','This sheet (printed or digital) for observations.'])
 h('4. Background theory')
 p('<b>Blocks and hashes.</b> Each block header holds the parent hash, height, timestamp, consensus mode, a Merkle-style hash of its transactions, and the producer\'s public key. SHA-256 links blocks; Ed25519 signatures prove who made a transaction or block.')
 p('<b>Account model.</b> Balances and stakes are stored per address. Applying a block produces a new state; an invalid transaction makes the whole block invalid.')
 p('<b>Fork choice.</b> Nodes keep a tree of blocks and follow the branch with the greatest cumulative weight. When a heavier branch appears, the node switches (a reorg) and transactions from dropped blocks go back to the mempool.')
-p('<b>Governance.</b> A ProposeConsensus transaction schedules a new mode at an activation height. The instructor\'s proposal passes immediately; otherwise stake-and-balance weighted votes must reach 50% of circulating supply. Every block is validated by the rules for its own height, so the history before the switch stays valid.')
+p('<b>Governance.</b> A ProposeConsensus transaction schedules a new mode at an activation height. The instructor\'s proposal passes immediately; otherwise stake-and-balance weighted votes must reach half of the class\'s coins (bots, faucet and instructor are not counted). Every block is validated by the rules for its own height, so the history before the switch stays valid.')
 tbl([['Mode','Who makes the next block','What to watch'],
  [P('Global PoW'),P('Whoever first finds a hash below the shared target'),P('Fast devices win more; block time drifts with hash power')],
- [P('Dynamic PoW'),P('PoW with difficulty retargeted every few blocks'),P('Block time returns toward target after miners join/leave')],
- [P('PoS with slashing'),P('Stake-weighted selection; double-signing is penalised'),P('Rewards follow stake, not device speed')],
+ [P('Dynamic PoW'),P('The same race, with difficulty scaled to each miner\'s measured speed'),P('A phone wins about as often as a laptop')],
+ [P('Proof of Stake'),P('Stake-weighted selection; double-signing is penalised'),P('Rewards follow stake, not device speed')],
  [P('VRF Lottery'),P('Verifiable random draw per slot'),P('Fair, unpredictable leader; anyone can verify the draw')],
  [P('Proof of Knowledge / Quiz-to-Vote'),P('Correct answers earn block rights or votes'),P('Merit-based but Sybil-prone')],
  [P('Proof of Presence / Peer Vouching'),P('Physical check-in or vouches from peers'),P('Identity replaces resources')],
@@ -42,13 +43,13 @@ tbl([['Mode','Who makes the next block','What to watch'],
 out.append(PageBreak())
 h('5. Procedure')
 p('<b>Part A – Setup (instructor, 5 min)</b>')
-ul(['Start the seed node: <font face="Courier">cd apps/node &amp;&amp; npx tsx src/main.ts</font>. Note the LAN URL printed (e.g. http://192.168.x.x:8080).','Open <font face="Courier">#/projector</font> on the projector and <font face="Courier">#/admin</font> on the laptop.','For a real class, set a private ADMIN_TOKEN and real faucet/instructor keys instead of the dev defaults.'])
+ul(['In the project folder, run <font face="Courier">npm start</font>. Note the LAN address printed (e.g. http://192.168.x.x:8080). The first time, also note the instructor password.','Open <font face="Courier">/#/admin</font> on the laptop, sign in, and read the Ready for class card.','Paste the students, one username per line. Each first password is the same as the username.','Open <font face="Courier">/#/projector</font> on the projector and press Show join code.','Bots are already mining and sending payments, so the chain is moving before anyone joins.'])
 p('<b>Part B – Join and get coins (students, 5 min)</b>')
-ul(['Open the LAN URL on your phone. A wallet key is generated in your browser; it never leaves your device.','Copy the first 12 characters of your address into the table on page 1.','Request coins from the faucet. Record your balance: ________','Send a small amount to a classmate and watch it move from pending to included. Block height it landed in: ________'])
+ul(['Scan the code on the projector and sign in with your username and password. A wallet key is made in your browser; it never leaves your device. Use the same browser for the whole lab.','Open your account (your initials, top left), change your password, and copy the first 12 characters of your address into the table on page 1.','Your first 100 coins arrive with the next block. Record your balance: ________','In Wallet, pick a classmate, send a small amount, and watch it go from Signed to Waiting to In block. Block height it landed in: ________'])
 p('<b>Part C – Global PoW (10 min)</b>')
-ul(['Press Mine. Leave it running for 5 minutes.','Record blocks you found, total blocks in that period, and average block time from the projector.','Ask a laptop user and a phone user to compare hash rates.'])
+ul(['On the Mine tab, press the big button to start mining. Leave it running for 5 minutes.','Record blocks you found, total blocks in that period, and average block time from the projector.','Ask a laptop user and a phone user to compare hash rates.'])
 p('<b>Part D – Switch consensus by governance (10 min per mode)</b>')
-ul(['Instructor proposes Dynamic PoW from the admin page, activation about 10 blocks ahead. Note the activation height: ________','Watch the banner count down. At the activation height, observe the header mode change on the projector.','Repeat for PoS (stake some coins first), then VRF Lottery. Fill Table 1 for each mode.','Optional: a student proposes a mode and the class votes. Record whether it reached 50%.'])
+ul(['Instructor proposes Dynamic PoW from the admin page, which starts 3 blocks later. Note the activation height: ________','Watch the banner count down. At the activation height, observe the header mode change on the projector.','Repeat for Proof of Stake (stake some coins first), then VRF Lottery. Fill Table 1 for each mode.','A student proposes a mode under Learn &gt; Change the rules, and the class votes. The projector shows the count. Record whether yes reached half of the class coins (bots do not count): ________'])
 p('<b>Part E – Temporary fork and reorg (10 min)</b>')
 ul(['During PoW, two miners may find blocks at the same height. Watch the projector feed and the chain strip: two tips appear, one gets heavier, the other is dropped. Learn > How it works inside steps through the same scenes.','Note any transaction that was returned to the mempool and re-included later.'])
 p('<b>Part F – Hard fork (instructor demo, 10 min)</b>')
@@ -60,7 +61,7 @@ p('<b>Table 2 – Fork events</b>')
 tbl([['Event','Height','Tip hash (first 8)','Blocks dropped','Txs returned to mempool']]+[['','','','','']]*3,[3.5*cm,2*cm,3.5*cm,3*cm,4*cm])
 out.append(PageBreak())
 h('7. Analysis questions')
-for i,q in enumerate(['Why did faster devices dominate under Global PoW, and how did Dynamic PoW change block time?','Under PoS, what decided who earned rewards? Is this fairer or less fair than PoW? Justify.','Why is the VRF output verifiable by everyone yet unpredictable beforehand?','Explain why blocks made before a consensus switch stay valid after it.','In Part E, why did the node abandon a branch it had already accepted? What happens to its transactions?','In Part F, why could the two nodes never agree again without one changing its rules? Give one real-world example (e.g. Ethereum/ETC, Bitcoin/BCH).','Which mode would you pick for a 100-student classroom and why? Which would you pick for a public cryptocurrency?'],1):
+for i,q in enumerate(['Why did faster devices dominate under Global PoW, and how did Dynamic PoW change who won?','Under PoS, what decided who earned rewards? Is this fairer or less fair than PoW? Justify.','Why is the VRF output verifiable by everyone yet unpredictable beforehand?','Explain why blocks made before a consensus switch stay valid after it.','In Part E, why did the node abandon a branch it had already accepted? What happens to its transactions?','In Part F, why could the two nodes never agree again without one changing its rules? Give one real-world example (e.g. Ethereum/ETC, Bitcoin/BCH).','Which mode would you pick for a 100-student classroom and why? Which would you pick for a public cryptocurrency?'],1):
     p(f'<b>Q{i}.</b> {q}'); out.append(Spacer(1,40))
 h('8. Why this matters (research view)')
 p('Consensus research normally relies on simulators or small testbeds. This lab runs many mechanisms on one codebase with real, heterogeneous devices (phones and laptops), real network latency and real human behaviour, and switches between them on a live chain. That makes it possible to compare fairness, block-time stability, fork rate and governance participation under identical conditions, and to study rule upgrades and hard forks, which are among the riskiest events for production blockchains. Logged data from sessions can support questions such as: how quickly does difficulty adjustment converge, how concentrated are rewards per mode, and how do people vote when their own stake is affected.')
@@ -68,4 +69,4 @@ h('9. Result')
 p('Write your conclusion in 4–6 lines comparing the modes you observed and what you learned about forks and governance.'); out.append(Spacer(1,90))
 h('10. Submission checklist')
 ul(['Page 1 details filled and signed.','Tables 1 and 2 complete.','All analysis questions answered.','Screenshot of your wallet activity and one of the How it works inside fork scene attached.'])
-SimpleDocTemplate('/Users/gyaansshetty/Desktop/Projects/BlockchainLab/docs/ISFCRcoin_Lab_Manual.pdf',pagesize=A4,topMargin=1.6*cm,bottomMargin=1.6*cm,title='ISFCRcoin Lab Manual').build(out)
+SimpleDocTemplate(str(Path(__file__).with_name('ISFCRcoin_Lab_Manual.pdf')),pagesize=A4,topMargin=1.6*cm,bottomMargin=1.6*cm,title='ISFCRcoin Lab Manual').build(out)

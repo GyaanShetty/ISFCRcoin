@@ -1,0 +1,88 @@
+[
+ {
+  "id": "s01",
+  "clip": "card",
+  "layout": "card",
+  "head": "Student guide",
+  "say": "Welcome to ISFCR coin. It's a real blockchain that your whole class runs together, right from your phones. Here is how to join, and what to do.",
+  "sub": "Join, mine, send, vote"
+ },
+ {
+  "id": "s02",
+  "clip": "s_signin",
+  "layout": "phone",
+  "head": "Scan and sign in",
+  "say": "Scan the code on the projector, or type the address into your browser. There is nothing to install. Sign in with the username your instructor gives you. Your first password is the same as your username."
+ },
+ {
+  "id": "s03",
+  "clip": "s_tutorial",
+  "layout": "phone",
+  "head": "Take the short tour",
+  "say": "The first time you join, a short animated tour shows you the basics. You get a key. You sign a payment. Someone builds a block. And the blocks form a chain. You can replay it any time from your account menu."
+ },
+ {
+  "id": "s04",
+  "clip": "s_mine",
+  "layout": "phone",
+  "head": "Mine your first block",
+  "say": "This is your home screen. Press start mining, and your device begins to guess, thousands of times a second. When a guess is low enough, you have made a block, and you earn new coins. A faster device guesses more often, but it still takes luck."
+ },
+ {
+  "id": "s05",
+  "clip": "s_send",
+  "layout": "phone",
+  "head": "Send coins",
+  "say": "Open your wallet to send coins. Pick a classmate, choose an amount, and check the details. Then sign and send. Watch it go from signed, to waiting, to inside a block. Once it's in a block, everyone in the room has a copy."
+ },
+ {
+  "id": "s06",
+  "clip": "s_stake",
+  "layout": "phone",
+  "head": "The rules can change",
+  "say": "Mining is only the first rule. Your instructor can switch the class to other ways of choosing who makes the next block. In proof of stake, you lock up coins instead of guessing. The more you stake, the more often you are picked."
+ },
+ {
+  "id": "s07",
+  "clip": "s_quiz",
+  "layout": "phone",
+  "head": "Earn blocks by knowing",
+  "say": "In proof of knowledge, you answer a question. Get it right, and you can be the one who makes the next block. Tap the question mark at the top whenever you want the current rule explained."
+ },
+ {
+  "id": "s08",
+  "clip": "s_vote",
+  "layout": "phone",
+  "head": "Vote on the rules",
+  "say": "The class can change the rules too. Anyone can propose a switch, and everyone can vote. Your vote weighs as much as the coins you hold. When yes reaches half of the class's coins, the switch is on, and it happens at the same block for everyone."
+ },
+ {
+  "id": "s09",
+  "clip": "s_cheat",
+  "layout": "phone",
+  "head": "Try to cheat",
+  "say": "If your instructor allows it, you can try to cheat. Upload a false block, and watch it get refused. That is the whole idea. Nobody has to trust you, because everybody checks."
+ },
+ {
+  "id": "s10",
+  "clip": "s_learn",
+  "layout": "phone",
+  "head": "Learn at your own pace",
+  "say": "The learn tab has short lessons and small experiments. In the hash lab, change one letter, and the whole fingerprint changes. That is why nobody can quietly edit an old block."
+ },
+ {
+  "id": "s11",
+  "clip": "s_account",
+  "layout": "phone",
+  "head": "Keep your account safe",
+  "say": "Two things to remember. Change your password from the account menu, and never share your private key. These coins are only for class. They have no value outside it."
+ },
+ {
+  "id": "s12",
+  "clip": "card",
+  "layout": "card",
+  "head": "Make your first block",
+  "say": "That's it. Scan, sign in, and make your first block. See you on the chain.",
+  "sub": "Scan. Sign in. Mine."
+ }
+]

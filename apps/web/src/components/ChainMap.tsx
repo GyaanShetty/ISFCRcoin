@@ -22,8 +22,18 @@ const WHY: Record<Kind, string> = {
 }
 
 // Steady colour per person, picked from their address. Kept clear of the state colours (orange, blue, red).
-const COLOURS = ['#2fbf8f', '#f2b632', '#b77cf0', '#38b6d9', '#ef7fb1', '#8fbf3f', '#c98d5b', '#7f9cc7']
-const colourOf = (a: string) => COLOURS[[...a].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]
+const COLOURS = ['#2fbf8f', '#f2b632', '#b77cf0', '#38b6d9', '#ef7fb1', '#8fbf3f', '#c98d5b', '#7f9cc7', '#e3d96b', '#5ee0c4', '#d98fe8', '#a9b18f', '#5c8df0', '#f0a58f', '#9adf6a', '#b5a0d8']
+const given = new Map<string, string>()
+function colourOf(a: string): string {
+  const had = given.get(a)
+  if (had) return had
+  const start = [...a].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length
+  // Two people only share a colour once all of them are taken.
+  const used = new Set(given.values())
+  const mine = COLOURS.map((_, i) => COLOURS[(start + i) % COLOURS.length]).find((c) => !used.has(c)) ?? COLOURS[start]
+  given.set(a, mine)
+  return mine
+}
 
 /** Every block the node knows, forks included, drawn live, with an explorer for the selected one. */
 export function ChainMap({ names: people }: { names: Record<string, string> }) {
@@ -155,16 +165,24 @@ function Canvas({ blocks, kinds, tipHeight, selected, onPick, who, nameOf, byPer
   const sides = useMemo(() => (byPerson ? [] : branches(blocks)), [blocks, byPerson])
   const byHash = useMemo(() => new Map(blocks.map((b) => [b.hash, b])), [blocks])
   const first = blocks[0].height
-  const last = Math.max(sw?.height ?? 0, ...blocks.map((b) => b.height))
+  const newest = Math.max(...blocks.map((b) => b.height))
+  // A change can be 20 blocks away. Its marker stays close, or following it would scroll the chain out of view.
+  const swAt = sw ? Math.min(sw.height, newest + 2) : 0
+  const last = Math.max(swAt, newest)
   const x = (h: number) => PAD + (h - first) * STEP
   const y = (row: number) => TOP + row * ROW
-  const width = x(last) + W + PAD
+  const width = x(last) + W + PAD + 56 // room for a long rule name over the last block
   const heightPx = y(Math.max(0, ...rows.values())) + H + 18
 
   // Stay on the newest block unless someone scrolled back to look at something.
-  useLayoutEffect(() => {
-    if (follow.current && box.current) box.current.scrollLeft = box.current.scrollWidth
-  }, [width, live])
+  const toNewest = () => { if (follow.current && box.current) box.current.scrollLeft = box.current.scrollWidth }
+  useLayoutEffect(toNewest, [width, live])
+  // The box itself changes width too: going full screen, or making room for the names in "By person".
+  useEffect(() => {
+    const seen = new ResizeObserver(toNewest)
+    seen.observe(box.current!)
+    return () => seen.disconnect()
+  }, [])
   const onScroll = () => {
     const el = box.current!
     follow.current = el.scrollWidth - el.clientWidth - el.scrollLeft < 60
@@ -199,10 +217,10 @@ function Canvas({ blocks, kinds, tipHeight, selected, onPick, who, nameOf, byPer
           ))}
           {sw && (
             <g className="cmap-next">
-              <rect x={x(sw.height)} y={y(0)} width={W} height={H} rx={16} />
-              <text x={x(sw.height)} y={17} className="cmap-rule">{modeName(sw.mode)}</text>
-              <text x={x(sw.height) + W / 2} y={y(0) + 25} textAnchor="middle">#{sw.height}</text>
-              <text x={x(sw.height) + W / 2} y={y(0) + 44} textAnchor="middle" className="cmap-who">new rule</text>
+              <rect x={x(swAt)} y={y(0)} width={W} height={H} rx={16} />
+              <text x={x(swAt)} y={17} className="cmap-rule">{modeName(sw.mode)}</text>
+              <text x={x(swAt) + W / 2} y={y(0) + 25} textAnchor="middle">#{sw.height}</text>
+              <text x={x(swAt) + W / 2} y={y(0) + 44} textAnchor="middle" className="cmap-who">{sw.height - tipHeight > 2 ? `in ${sw.height - tipHeight} blocks` : 'new rule'}</text>
             </g>
           )}
           {blocks.map((b) => {

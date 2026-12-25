@@ -1,3 +1,4 @@
+import { modeName } from './format'
 import { ConsensusMode, HOST_ATTESTED_MODES, formatISFCR } from '@isfcr/core'
 import { api } from './api'
 import { getLive, subscribeLive } from './live'
@@ -62,7 +63,7 @@ subscribeLive(() => {
     const first = lastNextMode === null
     lastNextMode = info.nextMode
     if (!first && !progress.get().introduced.includes(info.nextMode)) notify.openSheet(info.nextMode)
-    if (!first) notify.toast({ tone: 'info', title: 'The rules just changed', body: `The class is now on ${ConsensusMode[info.nextMode]}. Tap the mode at the top any time to see how it works.` })
+    if (!first) notify.toast({ tone: 'info', title: 'The rules just changed', body: `The class is now on ${modeName(info.nextMode)}. Tap the mode at the top any time to see how it works.` })
   }
 
   // Coins that arrived (faucet, transfers from classmates).

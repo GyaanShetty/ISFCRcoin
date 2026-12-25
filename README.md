@@ -8,7 +8,13 @@ back to back on one chain.
 VRF Lottery, Proof of Knowledge, Quiz-to-Vote, Proof of Presence (rotating projector QR), Proof of Peer Vouching
 and Simulated PoET. Switching is itself an on-chain transaction: the instructor key, or a coin-weighted class vote.
 
-**New here? Read [ISFCRcoin explained](docs/ISFCRcoin_Explained.md)**: how it all works, with diagrams, and how to run a lab.
+![The projector showing the live chain](docs/images/projector.jpg)
+
+**New here?**
+
+- Read [ISFCRcoin explained](docs/ISFCRcoin_Explained.md) ([PDF](docs/ISFCRcoin_Explained.pdf)): how it all works, with pictures and diagrams, and how to run a lab.
+- Watch the [student guide](docs/video/ISFCRcoin_Student_Guide.mp4) or the [instructor guide](docs/video/ISFCRcoin_Instructor_Guide.mp4).
+- Print the [lab manual](docs/ISFCRcoin_Lab_Manual.pdf).
 
 ## Layout
 
@@ -25,13 +31,13 @@ and Simulated PoET. Switching is itself an on-chain transaction: the instructor 
 
 ```
 npm install
-npm run build                                   # builds the web app
-npm run start -w @isfcr/node                    # node + app on http://localhost:8080
+npm start            # builds the app and starts the node on http://localhost:8080
 ```
 
 Bots start mining and sending payments right away. Students open the node's address on the same network
-and sign in; add them on the instructor page first. The instructor page is `/#/admin`
-(set `ADMIN_TOKEN`, `FAUCET_SEED` and `INSTRUCTOR_SEED` for a real session: see `ops/.env.example`).
+and sign in; add them on the instructor page first. The instructor page is `/#/admin`.
+The first start makes private keys and an instructor password, prints the password once, and keeps them in
+`apps/node/data/secrets.json` (ignored by git). `npm run backup` copies the chain while it runs.
 
 Headless miners and a classroom load test:
 
