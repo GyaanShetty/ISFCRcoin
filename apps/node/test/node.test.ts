@@ -336,7 +336,8 @@ describe('VRF lottery on the node', () => {
     try {
       let clock = Date.now()
       const tick = (ms: number) => vi.setSystemTime((clock += ms))
-      const { app, node } = await setup()
+      // A ticket's bonus is a fraction of the difficulty. At the usual test difficulty of 16 two tickets often round to a tie.
+      const { app, node } = await setup({ INITIAL_WORK: '4096' })
       const players = [generateKeyPair(), generateKeyPair(), generateKeyPair()]
       for (const p of players) node.faucetSend(p.address, 10n * UNIT)
       node.proposeConsensus(ConsensusMode.VRFLottery, 3)
@@ -356,7 +357,7 @@ describe('VRF lottery on the node', () => {
       const status = (await json(app, 'GET', '/api/lottery')).body
       expect(status.entries).toBe(3)
       const winner = entries.find((e) => e.p.address === status.best.address)!
-      const loser = entries.find((e) => e.p.address !== status.best.address)!
+      const loser = entries.find((e) => e.p.address === status.ranking.at(-1).address)!
 
       tick(15_000)
       // Build both blocks on the same parent before either is sent.
